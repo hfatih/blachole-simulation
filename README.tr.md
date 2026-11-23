@@ -13,7 +13,7 @@
 [![WebGL 2](https://img.shields.io/badge/WebGL-2.0-blue.svg?style=flat-square)](https://www.khronos.org/registry/webgl/specs/latest/2.0/)
 [![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla%20ES2022-yellow.svg?style=flat-square)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![GLSL](https://img.shields.io/badge/Shaders-GLSL%203.00%20ES-orange.svg?style=flat-square)](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf)
-[![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-green.svg?style=flat-square)](LICENSE)
+[![GPL-3.0-only](https://img.shields.io/badge/Lisans-GPL--3.0-green.svg?style=flat-square)](LICENSE)
 [![Bağımlılık Yok](https://img.shields.io/badge/Bağımlılık-0-brightgreen.svg?style=flat-square)](#)
 
 ![Views](https://hits.sh/github.com/hfatih/blachole-simulation.svg?style=flat-square&label=g%C3%B6r%C3%BCnt%C3%BClenme&color=e7a0b9) [![Stars](https://img.shields.io/github/stars/hfatih/blachole-simulation?style=flat-square&label=y%C4%B1ld%C4%B1z&color=f0abc5)](https://github.com/hfatih/blachole-simulation/stargazers) [![Forks](https://img.shields.io/github/forks/hfatih/blachole-simulation?style=flat-square&label=fork&color=dba8c2)](https://github.com/hfatih/blachole-simulation/forks) [![Last commit](https://img.shields.io/github/last-commit/hfatih/blachole-simulation?style=flat-square&label=son%20commit&color=bca4dd)](https://github.com/hfatih/blachole-simulation/commits)
@@ -399,7 +399,7 @@ blachole-simulation/
 ├── assets/
 │   ├── preview.png         # Simülasyon Starlit pembe arayüz önizlemesi
 │   └── loader.png          # 3D dönen kara delik yükleme ekranı ekran görüntüsü
-├── LICENSE                 # MIT Lisansı
+├── LICENSE                 # GNU GPL v3.0
 ├── README.md               # İngilizce dokümantasyon
 └── README.tr.md            # Türkçe dokümantasyon
 ```
@@ -420,5 +420,9 @@ blachole-simulation/
 ---
 
 <div align="center">
-  <sub>Astrofizik ve gerçek zamanlı bilgisayar grafikleri tutkusuyla geliştirilmiştir. MIT Lisansı ile sunulmaktadır.</sub>
+  <sub>Astrofizik ve gerçek zamanlı bilgisayar grafikleri tutkusuyla geliştirilmiştir. GNU GPL v3.0 ile sunulmaktadır.</sub>
 </div>
+
+## Lisans
+
+Bu sürümde bize ait kod ve özgün içerik [GNU GPL v3.0](LICENSE) (GPL-3.0-only) altında yayımlanır. Üçüncü taraf kod, yazı tipleri, görseller, veriler ve marka öğeleri kendi lisans ve atıflarına tabidir. [Önceki lisans ve telif bildirimi](licenses/previous-license.txt).

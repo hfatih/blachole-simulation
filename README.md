@@ -13,7 +13,7 @@
 [![WebGL 2](https://img.shields.io/badge/WebGL-2.0-blue.svg?style=flat-square)](https://www.khronos.org/registry/webgl/specs/latest/2.0/)
 [![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla%20ES2022-yellow.svg?style=flat-square)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![GLSL](https://img.shields.io/badge/Shaders-GLSL%203.00%20ES-orange.svg?style=flat-square)](https://www.khronos.org/registry/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
+[![GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0-green.svg?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg?style=flat-square)](#)
 
 ![Views](https://hits.sh/github.com/hfatih/blachole-simulation.svg?style=flat-square&label=views&color=e7a0b9) [![Stars](https://img.shields.io/github/stars/hfatih/blachole-simulation?style=flat-square&label=stars&color=f0abc5)](https://github.com/hfatih/blachole-simulation/stargazers) [![Forks](https://img.shields.io/github/forks/hfatih/blachole-simulation?style=flat-square&label=forks&color=dba8c2)](https://github.com/hfatih/blachole-simulation/forks) [![Last commit](https://img.shields.io/github/last-commit/hfatih/blachole-simulation?style=flat-square&label=last%20commit&color=bca4dd)](https://github.com/hfatih/blachole-simulation/commits)
@@ -410,7 +410,7 @@ blachole-simulation/
 ├── assets/
 │   ├── preview.png         # Simulation Starlit UI screenshot
 │   └── loader.png          # 3D rotating black hole loader screenshot
-├── LICENSE                 # MIT License
+├── LICENSE                 # GNU GPL v3.0
 ├── README.md               # English documentation
 └── README.tr.md            # Turkish documentation
 ```
@@ -431,5 +431,9 @@ blachole-simulation/
 ---
 
 <div align="center">
-  <sub>Developed with passion for astrophysics and real-time computer graphics. Released under the MIT License.</sub>
+  <sub>Developed with passion for astrophysics and real-time computer graphics. Released under GNU GPL v3.0.</sub>
 </div>
+
+## License
+
+Project-owned code and original material in this revision are licensed under [GNU GPL v3.0](LICENSE) (GPL-3.0-only). Third-party code, fonts, imagery, data, and brand assets retain their own terms and attributions. [Previous license and copyright notice](licenses/previous-license.txt).
