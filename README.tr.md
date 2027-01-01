@@ -450,3 +450,7 @@ blachole-simulation/
 ## Lisans
 
 Bu sürümde bize ait kod ve özgün içerik [GNU GPL v3.0](LICENSE) (GPL-3.0-only) altında yayımlanır. Üçüncü taraf kod, yazı tipleri, görseller, veriler ve marka öğeleri kendi lisans ve atıflarına tabidir. [Önceki lisans ve telif bildirimi](licenses/previous-license.txt).
+
+## Kaynak ve İlk Üretici
+
+Bu projenin ilk fikri ve başlangıç sürümü ilk olarak [Avenox](https://github.com/avenoxai) tarafından üretilmiştir. Bu depo, söz konusu ilk çalışma temel alınarak ek özellikler, görsel tasarım güncellemeleri ve devam eden geliştirmelerle sürdürülmektedir.
