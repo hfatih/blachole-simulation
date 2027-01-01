@@ -84,6 +84,9 @@ Unlike conventional graphics simulations that use texture tricks or pre-rendered
 ## Key Features
 
 - **Physically Rigorous**: Solves Hamilton's equations of motion for null and timelike geodesics using adaptive 4th-order Runge-Kutta (RK4) integration in horizon-penetrating Kerr-Schild coordinates.
+- **Astrophysics & Tidal Telemetry (v2.0)**: Live calculation of ergosphere boundary $r_E(\theta)$, frame-dragging horizon frequency $\Omega_H$, Novikov–Thorne radiative efficiency $\eta(a_*)$, D-shaped shadow asymmetry & EHT microarcsecond angular diameter, Hawking temperature $T_H$, and human-scale (1.8 m) tidal spaghettification acceleration across 7 astrophysical mass scales (`Sgr A*`, `M87*`, `TON 618`, `GW150914`, `Cygnus X-1`, `Gargantua`, `10 M☉`).
+- **LIGO / Virgo / KAGRA Chirp Lab (v2.0)**: Interactive GWOSC waveform & WebAudio chirp synthesizer (`GW150914`, `GW170817`, `GW190521`, `GW190814`, `GW230529`) computing chirp mass $\mathcal{M}_c$, ISCO frequency, and Berti, Cardoso & Will (2006) $l=m=2$ QNM ringdown modes—with one-click loading of the remnant into the 3D WebGL scene.
+- **Bilingual TR / EN & Shareable State**: Instant Turkish/English language switching (`?lang=en`), clipboard state sharing, and open-source ecosystem links.
 - **Accretion Disk Physics**: Novikov–Thorne (Page–Thorne) relativistic thin disk with inner truncation at the Innermost Stable Circular Orbit ($r_{\text{ISCO}}$), differential rotation, turbulence shear, and light travel time delay.
 - **Relativistic Optics**: Gravitational lensing, Einstein rings, multiple image formation, Doppler beaming (approaching side blue-shifted and magnified; receding side red-shifted and dimmed), and gravitational redshift.
 - **Timelike Free Fall**: Step inside the black hole along a true timelike geodesic with real-time HUD telemetry reporting proper time ($\tau$), metric coefficients, and horizon penetration.
@@ -319,6 +322,7 @@ Then navigate to [http://localhost:8000](http://localhost:8000).
 | **Free Orbit Mode** | — | `O` |
 | **Free Fall (Plunge)** | Click header button | `D` |
 | **Automated Tour** | Click header button | `T` |
+| **GW Chirp Lab** | Top bar / Panel button | `G` |
 | **Pause / Resume Time** | Toggle switch | `Space` |
 | **Presets (1–8)** | Click preset button | `1` to `8` |
 | **Toggle UI Overlays** | — | `H` |
@@ -367,6 +371,8 @@ http://localhost:8000/?preset=gargantua&scale=0.85&ui=1
 | `quality` | string | `yuksek` | Step count preset (`dusuk`: 220, `orta`: 320, `yuksek`: 460, `ultra`: 800). |
 | `skysize` | int | `1024` | Resolution per face of the background cubemap ($512$, $1024$, $2048$). |
 | `eht` | bool | `false` | Enable simulated Event Horizon Telescope blur (`1` or `true`). |
+| `lang` | string | `tr` | Interface language (`tr` or `en`). |
+| `gw` | bool | `0` | Launch with the LIGO/Virgo/KAGRA Chirp Lab open (`1`). |
 | `ui` | bool | `1` | Set to `0` to hide all UI elements on launch. |
 | `panel` | bool | `1` | Set to `0` to launch with settings panel collapsed. |
 | `diagram`| bool | `1` | Set to `0` to hide light path diagram canvas. |
@@ -390,6 +396,13 @@ node dev/test_physics.js
   - $a = 0.99$: Prograde $b = 2.252$, Retrograde $b = 6.983$
 - **ISCO Radius**: Analytical match across all spins ($a=0 \implies r_{\text{ISCO}}=6M$, $a=0.9 \implies r_{\text{ISCO}}=2.321M$).
 - **Free-Fall Proper Time**: Radial free-fall proper time $\tau$ matches analytical Painlevé–Gullstrand integration within $0.01\%$.
+- **Astrophysics & GWOSC Telemetry (v2.0)**: Verified ergosphere bounds, horizon frame-dragging $\Omega_H$, Novikov–Thorne radiative efficiency $\eta(0) = 5.719\% \to \eta(0.998) = 32.10\%$, Sgr A* ($\sim 53.3\,\mu\text{as}$) & M87* ($\sim 37.0\,\mu\text{as}$) angular shadow widths, tidal g-force scaling, `GW150914` chirp mass & Berti+ (2006) QNM ringdown ($f_{\text{RD}} \approx 249.3\text{ Hz}$, $\tau \approx 4.14\text{ ms}$), and full TR/EN dictionary parity.
+
+To build a clean, self-contained release archive (`dist/kerr-black-hole-v2.0.0.zip` + `SHA256SUMS.txt`):
+
+```bash
+node dev/package.js
+```
 
 ---
 
@@ -397,19 +410,28 @@ node dev/test_physics.js
 
 ```text
 blachole-simulation/
-├── index.html              # Interface markup, styles, loading screen, and canvas
+├── .github/workflows/
+│   ├── pr-tests.yml        # Automated Node.js physics regression CI
+│   └── release-draft.yml   # Release draft workflow
+├── index.html              # Interface markup, Starlit CSS, GW Lab card & canvas
+├── favicon.svg             # Starlit Celestial Rose accretion SVG favicon
 ├── js/
-│   ├── physics.js          # CPU physics core: Kerr metric, Christoffel, RK4, Novikov-Thorne
-│   ├── shaders.js          # GLSL shaders: Raymarcher, TAAU, cubemap generator, bloom, tone mapping
-│   └── main.js             # WebGL2 engine: Progressive loader, camera, controls, HUD, render loop
+│   ├── physics.js          # CPU physics core: Kerr metric, RK4, Novikov-Thorne, telemetry
+│   ├── gw.js               # LIGO/Virgo/KAGRA GWOSC catalog, QNM & WebAudio chirp synth
+│   ├── i18n.js             # Bilingual TR / EN localization dictionary
+│   ├── shaders.js          # GLSL shaders: Raymarcher, TAAU, cubemap, bloom, jet, EHT
+│   └── main.js             # WebGL2 engine: Progressive loader, camera, UI, GW & telemetry
 ├── dev/
-│   ├── test_physics.js     # Analytical general relativity test suite (Node.js)
+│   ├── test_physics.js     # Analytical general relativity & GW test suite (Node.js)
+│   ├── package.js          # Standalone release packager + SHA-256 manifest builder
 │   ├── step_accuracy.js    # Step-size benchmark and convergence analysis
 │   ├── qgrowth.js          # Momentum vector growth analysis for ray termination
 │   └── cdp.js              # Headless Chrome DevTools Protocol automation and test harness
 ├── assets/
 │   ├── preview.png         # Simulation Starlit UI screenshot
 │   └── loader.png          # 3D rotating black hole loader screenshot
+├── licenses/
+│   └── previous-license.txt
 ├── LICENSE                 # GNU GPL v3.0
 ├── README.md               # English documentation
 └── README.tr.md            # Turkish documentation
@@ -427,6 +449,8 @@ blachole-simulation/
 6. **Marck, J.-A.** (1996). *Short-cut method of solution of geodesic equations for spinning black holes*. Classical and Quantum Gravity, 13(3), 393.
 7. **James, O., von Tunzelmann, E., Franklin, P., & Thorne, K. S.** (2015). *Gravitational lensing by spinning black holes in astrophysics, and in the movie Interstellar*. Classical and Quantum Gravity, 32(6), 065001.
 8. **Event Horizon Telescope Collaboration** (2019). *First M87 Event Horizon Telescope Results. I. The Shadow of the Supermassive Black Hole*. The Astrophysical Journal Letters, 875(1), L1.
+9. **Berti, E., Cardoso, V., & Will, C. M.** (2006). *Gravitational-wave spectroscopy of massive black holes with the space interferometer LISA*. Physical Review D, 73(6), 064030.
+10. **Abbott, B. P., et al. (LIGO Scientific & Virgo Collaborations)** (2016). *Observation of Gravitational Waves from a Binary Black Hole Merger (GW150914)*. Physical Review Letters, 116(6), 061102.
 
 ---
 

@@ -1,10 +1,12 @@
 /*
  * Kerr kara deliği: gerçek zamanlı genel görelilik ışın izleyici
- * Ana uygulama: WebGL2 hattı, kamera tetradı, serbest düşüş, arayüz.
+ * Ana uygulama: WebGL2 hattı, kamera tetradı, serbest düşüş, astrofizik telemetri ve GW Chirp Lab.
  */
 (function () {
   'use strict';
   const P = window.KerrPhysics;
+  const GW = window.GWLab;
+  const I18N = window.BHI18n;
   const SH = window.BHShaders;
   const $ = (s) => document.querySelector(s);
   const qs = new URLSearchParams(location.search);
@@ -12,7 +14,32 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (t) => t * t * (3 - 2 * t);
-  const fmt = (v, d) => v.toFixed(d).replace('.', ',');
+
+  let curLang = I18N ? I18N.detectLang() : 'tr';
+  const L = () => (I18N ? I18N.t(curLang) : null);
+  const fmt = (v, d) => (curLang === 'en' ? v.toFixed(d) : v.toFixed(d).replace('.', ','));
+
+  function fmtSci(v, unit = '') {
+    if (!Number.isFinite(v) || v === 0) return '0' + (unit ? ' ' + unit : '');
+    const av = Math.abs(v);
+    if (av >= 0.01 && av < 1e4) {
+      const dec = av >= 100 ? 1 : (av >= 1 ? 2 : 4);
+      return fmt(v, dec) + (unit ? ' ' + unit : '');
+    }
+    const exp = Math.floor(Math.log10(av));
+    const mant = v / Math.pow(10, exp);
+    return `${fmt(mant, 2)}×10^${exp}${unit ? ' ' + unit : ''}`;
+  }
+
+  function fmtFreqHz(hz) {
+    if (!Number.isFinite(hz) || hz === 0) return '0 Hz';
+    const a = Math.abs(hz);
+    if (a >= 1e3) return fmt(hz / 1e3, 2) + ' kHz';
+    if (a >= 1) return fmt(hz, 2) + ' Hz';
+    if (a >= 1e-3) return fmt(hz * 1e3, 2) + ' mHz';
+    if (a >= 1e-6) return fmt(hz * 1e6, 2) + ' µHz';
+    return fmtSci(hz, 'Hz');
+  }
 
   function fail(msg) {
     console.error(msg);
@@ -40,7 +67,8 @@
       if (this.msg && text) this.msg.textContent = text;
     },
     done() {
-      this.set(100, 'Uzay-zaman hazır');
+      const t = L();
+      this.set(100, t ? t.loaderReady : 'Uzay-zaman hazır');
       if (this.el) {
         this.el.classList.add('is-leaving');
         this.el.classList.add('loaded');
@@ -61,6 +89,8 @@
   const params = {
     spin: 0.9,
     mass: 'sgra',
+    massOverride: 0,
+    massOverrideDistKpc: 0,
     incl: 82,
     dist: 28,
     fov: 50,
@@ -90,26 +120,36 @@
     plungeSpeed: 1.0,
   };
   const QUALITY = {
-    dusuk: { stepK: 0.11, maxSteps: 220, maxScale: 0.5, label: 'Düşük' },
-    orta: { stepK: 0.085, maxSteps: 320, maxScale: 0.7, label: 'Orta' },
-    yuksek: { stepK: 0.065, maxSteps: 460, maxScale: 0.85, label: 'Yüksek' },
-    ultra: { stepK: 0.042, maxSteps: 800, maxScale: 1.0, label: 'Ultra' },
+    dusuk: { stepK: 0.11, maxSteps: 220, maxScale: 0.5, labelKey: 'qLow' },
+    orta: { stepK: 0.085, maxSteps: 320, maxScale: 0.7, labelKey: 'qMed' },
+    yuksek: { stepK: 0.065, maxSteps: 460, maxScale: 0.85, labelKey: 'qHigh' },
+    ultra: { stepK: 0.042, maxSteps: 800, maxScale: 1.0, labelKey: 'qUltra' },
   };
   const MASSES = {
-    sgra: { label: 'Sgr A* · 4,3 milyon M☉', m: 4.3e6 },
-    m87: { label: 'M87* · 6,5 milyar M☉', m: 6.5e9 },
-    garg: { label: 'Gargantua · 100 milyon M☉', m: 1e8 },
-    stellar: { label: 'Yıldız kütleli · 10 M☉', m: 10 },
+    sgra: { m: 4.297e6, distKpc: 8.277 },
+    m87: { m: 6.5e9, distKpc: 16800 },
+    ton618: { m: 6.6e10, distKpc: 3.18e6 },
+    garg: { m: 1e8, distKpc: 0 },
+    gw150914: { m: 63.1, distKpc: 440000 },
+    cygx1: { m: 21.2, distKpc: 2.22 },
+    stellar: { m: 10, distKpc: 0.5 },
   };
+  if (!MASSES[params.mass]) params.mass = 'sgra';
+
+  function activeMassInfo() {
+    if (params.massOverride > 0) return { m: params.massOverride, distKpc: params.massOverrideDistKpc || 0 };
+    return MASSES[params.mass] || MASSES.sgra;
+  }
+
   const PRESETS = {
-    fiziksel: { label: 'Fiziksel görünüm', set: { roll: 0, spin: 0.9, incl: 82, dist: 28, fov: 50, temp: 4500, beaming: 1, bolo: true, interstellar: false, density: 1.35, haze: 0.35, rout: 22, disk: true, grid: false, eht: false, jet: false, exposure: 1.4 } },
-    gargantua: { label: 'Interstellar tarzı', set: { roll: 0, spin: 0.99, incl: 87, dist: 22, fov: 46, temp: 4200, beaming: 0, bolo: true, interstellar: true, density: 1.8, haze: 0.6, rout: 18, disk: true, grid: false, eht: false, jet: false, exposure: 1.2 } },
-    kutup: { label: 'Kutup üstünden', set: { roll: 0, incl: 6, dist: 30, fov: 46, disk: true, grid: false, eht: false } },
-    kenar: { label: 'Tam kenardan', set: { roll: 0, incl: 89.5, dist: 17, fov: 55, disk: true, grid: false, eht: false } },
-    yakin: { label: 'Yakın geçiş', set: { roll: 0, incl: 84, dist: 7.5, fov: 75, disk: true, grid: false, eht: false } },
-    lens: { label: 'Lens haritası', set: { roll: 0, disk: false, grid: true, incl: 90, dist: 16, fov: 70, eht: false, jet: false } },
-    m87: { label: 'M87* · EHT gözüyle', set: { spin: 0.9, incl: 17, dist: 70, fov: 22, roll: 90, rout: 10, eht: true, disk: true, grid: false, beaming: 1, bolo: true, interstellar: false, temp: 6000, jet: false } },
-    jet: { label: 'Göreli jet', set: { roll: 0, jet: true, incl: 64, dist: 48, fov: 56, disk: true, grid: false, eht: false } },
+    fiziksel: { set: { roll: 0, spin: 0.9, incl: 82, dist: 28, fov: 50, temp: 4500, beaming: 1, bolo: true, interstellar: false, density: 1.35, haze: 0.35, rout: 22, disk: true, grid: false, eht: false, jet: false, exposure: 1.4 } },
+    gargantua: { set: { roll: 0, spin: 0.99, incl: 87, dist: 22, fov: 46, temp: 4200, beaming: 0, bolo: true, interstellar: true, density: 1.8, haze: 0.6, rout: 18, disk: true, grid: false, eht: false, jet: false, exposure: 1.2 } },
+    kutup: { set: { roll: 0, incl: 6, dist: 30, fov: 46, disk: true, grid: false, eht: false } },
+    kenar: { set: { roll: 0, incl: 89.5, dist: 17, fov: 55, disk: true, grid: false, eht: false } },
+    yakin: { set: { roll: 0, incl: 84, dist: 7.5, fov: 75, disk: true, grid: false, eht: false } },
+    lens: { set: { roll: 0, disk: false, grid: true, incl: 90, dist: 16, fov: 70, eht: false, jet: false } },
+    m87: { set: { spin: 0.9, mass: 'm87', massOverride: 0, incl: 17, dist: 70, fov: 22, roll: 90, rout: 10, eht: true, disk: true, grid: false, beaming: 1, bolo: true, interstellar: false, temp: 6000, jet: false } },
+    jet: { set: { roll: 0, jet: true, incl: 64, dist: 48, fov: 56, disk: true, grid: false, eht: false } },
   };
 
   // URL ile başlangıç ayarları (test ve paylaşım için)
@@ -117,10 +157,18 @@
   for (const k of Object.keys(params)) {
     if (!qs.has(k)) continue;
     const v = qs.get(k);
-    if (typeof params[k] === 'number') params[k] = parseFloat(v);
-    else if (typeof params[k] === 'boolean') params[k] = v === '1' || v === 'true';
+    if (typeof params[k] === 'number') {
+      const n = parseFloat(v);
+      if (Number.isFinite(n)) params[k] = n;
+    } else if (typeof params[k] === 'boolean') params[k] = v === '1' || v === 'true';
     else params[k] = v;
   }
+  if (!MASSES[params.mass]) params.mass = 'sgra';
+  if (!QUALITY[params.quality]) params.quality = 'yuksek';
+  params.spin = clamp(params.spin, 0, 0.998);
+  params.incl = clamp(params.incl, 1.5, 178.5);
+  params.dist = clamp(params.dist, 3.5, 400);
+  params.fov = clamp(params.fov, 15, 120);
 
   /* ------------------------------------------------------------------ */
   /* WebGL2                                                               */
@@ -130,11 +178,10 @@
     antialias: false, alpha: false, depth: false, stencil: false,
     premultipliedAlpha: false, preserveDrawingBuffer: qs.has('preserve'), powerPreference: 'high-performance',
   });
-  if (!gl) { fail('Bu tarayıcı WebGL2 desteklemiyor. Güncel Chrome, Edge, Firefox veya Safari ile açın.'); return; }
-  if (!gl.getExtension('EXT_color_buffer_float')) { fail('Bu GPU yüzen noktalı render hedeflerini (EXT_color_buffer_float) desteklemiyor.'); return; }
+  if (!gl) { fail(L().errWebgl); return; }
+  if (!gl.getExtension('EXT_color_buffer_float')) { fail(L().errFloat); return; }
   gl.getExtension('OES_texture_float_linear');
 
-  // GPU zaman ölçümü (varsa): ışın izleme geçişinin süresi
   const tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const gpuQ = { pending: [], avg: 0 };
   const gpuPost = { pending: [], avg: 0 };
@@ -280,9 +327,6 @@
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.deleteFramebuffer(fb);
   }
-  function buildSky() {
-    return buildSkyProgressive();
-  }
 
   /* ------------------------------------------------------------------ */
   /* Render hedefleri ve dinamik çözünürlük                               */
@@ -296,7 +340,6 @@
   let histValid = false, histFrames = 0;
   let maxRT = null, aeRT = null, aeIdx = 0, aeReset = true;
 
-  // Çıktı (geçmiş) tamponu ekran çözünürlüğünde, ~4,2 MP ile sınırlı
   function allocOutput() {
     freeTarget(histRT[0]); freeTarget(histRT[1]);
     bloomRT.forEach(freeTarget); bloomRT = [];
@@ -314,7 +357,6 @@
     rw = Math.max(32, Math.round(cw * scale));
     rhgt = Math.max(32, Math.round(ch * scale));
     traceRT = createTarget(rw, rhgt);
-    // komşuluk istatistiği için iki çıkışlı (MRT) hedef
     const mu = createTex(rw, rhgt, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.NEAREST);
     const sig = createTex(rw, rhgt, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.NEAREST);
     const nfb = gl.createFramebuffer();
@@ -323,7 +365,6 @@
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, sig, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     neighRT = { mu, sig, fb: nfb };
-    // geçmiş tamponu çıktı çözünürlüğünde; ışın izleme çözünürlüğü değişince korunur
   }
   function checkSize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -363,7 +404,6 @@
   if (cam.mode === 'plunge') cam.mode = 'orbit';
   cam.tAz = cam.az; cam.tIncl = cam.incl; cam.tDist = cam.dist;
 
-  // Sinematik yol: mevcut eğim/uzaklık etrafında yavaş, organik bir yörünge
   function cinePath(t) {
     const bi = cam.cBaseIncl / DEG;
     const amp = Math.min(6.5, 0.6 * Math.min(bi, 180 - bi));
@@ -413,7 +453,7 @@
     cam.prevMode = cam.mode === 'plunge' ? 'orbit' : cam.mode;
     cam.mode = 'plunge';
     document.body.classList.add('plunging');
-    if (!quiet) toast('Serbest düşüş', 'Durgun halden bırakıldın · kamera gerçek bir zamansı jeodezik izliyor');
+    if (!quiet) { const t = L(); toast(t.toastPlungeTitle, t.toastPlungeSub); }
     updateModeButtons();
     histValid = false;
   }
@@ -433,8 +473,7 @@
     const a = plunge.a;
     const s = plunge.s;
     let r = P.kerrR(s[0], s[1], s[2], a);
-    if (plunge.ending || r < plunge.rEnd) return r;   // son noktada kamera donar
-    // sunum hızı: uzakta hızlı, ufka yakın ağır çekim (özzaman M/sn)
+    if (plunge.ending || r < plunge.rEnd) return r;
     const rate = clamp(7 * Math.pow(r / 10, 1.5), 0.14, 24) * params.plungeSpeed;
     let rem = Math.min(dtWall, 0.1) * rate;
     let guard = 0;
@@ -447,14 +486,15 @@
       if (r < plunge.rEnd) break;
     }
     const rh = P.horizon(a);
+    const t = L();
     if (!plunge.crossed && r < rh) {
       plunge.crossed = true;
-      toast('Olay ufku geçildi', 'Işık artık dışarı çıkamaz · yine de dışarıdaki evreni görmeye devam ediyorsun');
+      toast(t.toastHorTitle, t.toastHorSub);
     }
     if (r < plunge.rEnd && !plunge.ending) {
       plunge.ending = performance.now();
-      if (a < 0.05) toast('Tekillik', 'r → 0 · Schwarzschild iç bölgesinde her yol buraya çıkar');
-      else toast('İç ufuk (Cauchy ufku)', 'r = r₋ · klasik genel göreliliğin öngörü sınırı');
+      if (a < 0.05) toast(t.toastSingTitle, t.toastSingSub);
+      else toast(t.toastCauchyTitle, t.toastCauchySub);
     }
     return r;
   }
@@ -512,13 +552,11 @@
       u = P.staticObserver(X, a);
       if (!u) { cam.dist = cam.tDist = 3.2; X = camPosition(cam.dist, cam.incl, cam.az, a); u = P.staticObserver(X, a); }
     }
-    // Yönelim: kara deliğe bak, "yukarı" = −∂θ yönü (kutuplarda da tekil değil)
     const ρ = Math.hypot(X[0], X[1]);
     const ph = Math.atan2(X[1], X[0]);
     const th = Math.atan2(ρ, X[2]);
     let fwd = norm3([-X[0], -X[1], -X[2]]);
     let up = [-Math.cos(th) * Math.cos(ph), -Math.cos(th) * Math.sin(ph), Math.sin(th)];
-    // yukarıyı ileriye dik yap
     const dfu = fwd[0] * up[0] + fwd[1] * up[1] + fwd[2] * up[2];
     up = norm3([up[0] - dfu * fwd[0], up[1] - dfu * fwd[1], up[2] - dfu * fwd[2]]);
     if (params.roll) up = rotateAxis(up, fwd, params.roll * DEG);
@@ -597,6 +635,7 @@
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
     if (k === 't') { setMode('tour'); return; }
+    if (k === 'g') { toggleGw(); return; }
     if (!['h', 'f', 'i', '?', 'p', 's'].includes(k)) stopTour();
     if (k === 'h') document.body.classList.toggle('hide-ui');
     else if (k === 'f') toggleFullscreen();
@@ -608,6 +647,7 @@
     else if (k === 'p') document.body.classList.toggle('panel-closed');
     else if (k === 'i' || k === '?') document.body.classList.toggle('show-info');
     else if (k === 'escape' && document.body.classList.contains('show-info')) document.body.classList.remove('show-info');
+    else if (k === 'escape' && document.body.classList.contains('show-gw')) toggleGw(false);
     else if (k === 'escape' && plunge.active) endPlunge(false);
     else if (/^[1-8]$/.test(k)) applyPreset(Object.keys(PRESETS)[parseInt(k, 10) - 1]);
   });
@@ -617,69 +657,114 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Arayüz paneli                                                        */
+  /* Paylaşılabilir URL                                                   */
+  /* ------------------------------------------------------------------ */
+  function buildShareUrl() {
+    const sp = new URLSearchParams();
+    sp.set('spin', params.spin.toFixed(3));
+    sp.set('mass', params.mass);
+    if (params.massOverride > 0) sp.set('massOverride', String(params.massOverride));
+    sp.set('incl', params.incl.toFixed(1));
+    sp.set('dist', params.dist.toFixed(1));
+    sp.set('fov', params.fov.toFixed(0));
+    if (!params.disk) sp.set('disk', '0');
+    if (params.jet) sp.set('jet', '1');
+    if (params.eht) sp.set('eht', '1');
+    if (curLang === 'en') sp.set('lang', 'en');
+    return location.origin + location.pathname + '?' + sp.toString();
+  }
+  function shareState() {
+    const url = buildShareUrl();
+    const t = L();
+    try { history.replaceState(null, '', url); } catch (_) {}
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => toast(t.toastShareOk, t.toastShareSub),
+        () => toast(t.toastShareFallback, t.toastShareFallbackSub)
+      );
+    } else {
+      toast(t.toastShareFallback, t.toastShareFallbackSub);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Arayüz paneli & Astrofizik Telemetri                                 */
   /* ------------------------------------------------------------------ */
   const controls = {};
-  const SPEC = [
-    { title: 'Kara delik', open: true, items: [
-      { t: 'range', k: 'spin', label: 'Dönme parametresi a/M', min: 0, max: 0.998, step: 0.001, f: (v) => fmt(v, 3) },
-      { t: 'select', k: 'mass', label: 'Kütle ölçeği (birimler için)', options: Object.entries(MASSES).map(([k, v]) => [k, v.label]) },
-      { t: 'note', text: 'Görüntü G = c = M = 1 birimlerinde hesaplanır; kütle yalnızca gerçek uzunluk ve süreleri ölçekler.' },
-    ] },
-    { title: 'Kamera', open: true, items: [
-      { t: 'range', k: 'dist', label: 'Uzaklık', min: 3.5, max: 120, step: 0.1, log: true, f: (v) => fmt(v, 1) + ' M' },
-      { t: 'range', k: 'incl', label: 'Eğim (dönme eksenine göre)', min: 1.5, max: 178.5, step: 0.1, f: (v) => fmt(v, 1) + '°' },
-      { t: 'range', k: 'fov', label: 'Görüş açısı', min: 15, max: 110, step: 0.5, f: (v) => fmt(v, 0) + '°' },
-      { t: 'range', k: 'roll', label: 'Yatış (roll)', min: -180, max: 180, step: 0.5, f: (v) => fmt(v, 0) + '°' },
-      { t: 'range', k: 'plungeSpeed', label: 'Düşüş hızı', min: 0.25, max: 3, step: 0.05, f: (v) => fmt(v, 2) + '×' },
-    ] },
-    { title: 'Yığılma diski', open: true, items: [
-      { t: 'toggle', k: 'disk', label: 'Diski göster' },
-      { t: 'range', k: 'temp', label: 'En yüksek sıcaklık', min: 2500, max: 30000, step: 50, log: true, f: (v) => Math.round(v).toLocaleString('tr-TR') + ' K' },
-      { t: 'range', k: 'rout', label: 'Dış yarıçap', min: 6, max: 60, step: 0.5, f: (v) => fmt(v, 1) + ' M' },
-      { t: 'range', k: 'density', label: 'Optik kalınlık', min: 0.1, max: 5, step: 0.01, log: true, f: (v) => fmt(v, 2) },
-      { t: 'range', k: 'turb', label: 'Türbülans', min: 0, max: 1, step: 0.01, f: (v) => fmt(v * 100, 0) + '%' },
-      { t: 'range', k: 'haze', label: 'Sıcak korona', min: 0, max: 2, step: 0.01, f: (v) => fmt(v, 2) },
-      { t: 'range', k: 'bright', label: 'Parlaklık', min: 0.1, max: 6, step: 0.01, log: true, f: (v) => fmt(v, 2) + '×' },
-      { t: 'range', k: 'timeScale', label: 'Zaman akışı', min: 0, max: 60, step: 0.1, f: (v) => fmt(v, 1) + ' M/sn' },
-      { t: 'toggle', k: 'paused', label: 'Zamanı durdur (Boşluk)' },
-    ] },
-    { title: 'Görelilik', open: true, items: [
-      { t: 'range', k: 'beaming', label: 'Doppler + kütleçekimsel kayma', min: 0, max: 1, step: 0.01, f: (v) => fmt(v * 100, 0) + '%' },
-      { t: 'toggle', k: 'bolo', label: 'Bolometrik parlaklık (g⁴)' },
-      { t: 'toggle', k: 'interstellar', label: 'Interstellar tarzı kalın disk' },
-      { t: 'note', text: 'Disk yerel olarak kara cisimdir; gözlenen tayf g·T sıcaklığında Planck eğrisidir, renk buna göre kayar. Bolometrik açıkken parlaklık toplam enerjiyle (g⁴) ölçeklenir; kapalıyken yalnız görünür bant (Wien kuyruğu uzaklaşan tarafı neredeyse söndürür). %0 kayma: filmdeki gibi.' },
-    ] },
-    { title: 'Gökyüzü', open: false, items: [
-      { t: 'toggle', k: 'stars', label: 'Yıldızlar' },
-      { t: 'range', k: 'starBright', label: 'Yıldız parlaklığı', min: 0, max: 4, step: 0.01, f: (v) => fmt(v, 2) + '×' },
-      { t: 'range', k: 'skyBright', label: 'Samanyolu', min: 0, max: 4, step: 0.01, f: (v) => fmt(v, 2) + '×' },
-      { t: 'toggle', k: 'grid', label: 'Lens haritası (koordinat ızgarası)' },
-      { t: 'toggle', k: 'jet', label: 'Göreli jet (M87 benzeri)' },
-    ] },
-    { title: 'Görüntü', open: false, items: [
-      { t: 'range', k: 'exposure', label: 'Pozlama', min: 0.1, max: 6, step: 0.01, log: true, f: (v) => fmt(v, 2) },
-      { t: 'range', k: 'bloom', label: 'Işıma (bloom)', min: 0, max: 3, step: 0.01, f: (v) => fmt(v, 2) },
-      { t: 'select', k: 'quality', label: 'Işın izleme kalitesi', options: Object.entries(QUALITY).map(([k, v]) => [k, v.label + ' · ' + v.maxSteps + ' adım']) },
-      { t: 'toggle', k: 'autoRes', label: 'Uyarlanır çözünürlük (60 fps hedefi)' },
-      { t: 'toggle', k: 'eht', label: 'EHT gözüyle (1,3 mm VLBI)' },
-    ] },
-    { title: 'Hazır sahneler', open: true, items: [
-      { t: 'presets' },
-    ] },
-    { title: 'Araçlar', open: true, items: [
-      { t: 'actions' },
-    ] },
-  ];
+  const openState = new Map();
+  let lastCamInfo = null;
+
+  function buildPanelSpec() {
+    const t = L();
+    const localeNum = curLang === 'en' ? 'en-US' : 'tr-TR';
+    return [
+      { id: 'bh', title: t.secBh, open: true, items: [
+        { t: 'range', k: 'spin', label: t.lblSpin, min: 0, max: 0.998, step: 0.001, f: (v) => fmt(v, 3) },
+        { t: 'select', k: 'mass', label: t.lblMass, options: Object.keys(MASSES).map((k) => [k, t.masses[k]]) },
+        { t: 'note', text: t.noteMass },
+      ] },
+      { id: 'telemetry', title: t.secTelemetry, open: true, items: [
+        { t: 'telemetry' },
+      ] },
+      { id: 'cam', title: t.secCam, open: true, items: [
+        { t: 'range', k: 'dist', label: t.lblDist, min: 3.5, max: 120, step: 0.1, log: true, f: (v) => fmt(v, 1) + ' M' },
+        { t: 'range', k: 'incl', label: t.lblIncl, min: 1.5, max: 178.5, step: 0.1, f: (v) => fmt(v, 1) + '°' },
+        { t: 'range', k: 'fov', label: t.lblFov, min: 15, max: 110, step: 0.5, f: (v) => fmt(v, 0) + '°' },
+        { t: 'range', k: 'roll', label: t.lblRoll, min: -180, max: 180, step: 0.5, f: (v) => fmt(v, 0) + '°' },
+        { t: 'range', k: 'plungeSpeed', label: t.lblPlungeSpeed, min: 0.25, max: 3, step: 0.05, f: (v) => fmt(v, 2) + '×' },
+      ] },
+      { id: 'disk', title: t.secDisk, open: true, items: [
+        { t: 'toggle', k: 'disk', label: t.lblDiskOn },
+        { t: 'range', k: 'temp', label: t.lblTemp, min: 2500, max: 30000, step: 50, log: true, f: (v) => Math.round(v).toLocaleString(localeNum) + ' K' },
+        { t: 'range', k: 'rout', label: t.lblRout, min: 6, max: 60, step: 0.5, f: (v) => fmt(v, 1) + ' M' },
+        { t: 'range', k: 'density', label: t.lblDensity, min: 0.1, max: 5, step: 0.01, log: true, f: (v) => fmt(v, 2) },
+        { t: 'range', k: 'turb', label: t.lblTurb, min: 0, max: 1, step: 0.01, f: (v) => fmt(v * 100, 0) + '%' },
+        { t: 'range', k: 'haze', label: t.lblHaze, min: 0, max: 2, step: 0.01, f: (v) => fmt(v, 2) },
+        { t: 'range', k: 'bright', label: t.lblBright, min: 0.1, max: 6, step: 0.01, log: true, f: (v) => fmt(v, 2) + '×' },
+        { t: 'range', k: 'timeScale', label: t.lblTimeScale, min: 0, max: 60, step: 0.1, f: (v) => fmt(v, 1) + (curLang === 'en' ? ' M/s' : ' M/sn') },
+        { t: 'toggle', k: 'paused', label: t.lblPaused },
+      ] },
+      { id: 'rel', title: t.secRel, open: true, items: [
+        { t: 'range', k: 'beaming', label: t.lblBeaming, min: 0, max: 1, step: 0.01, f: (v) => fmt(v * 100, 0) + '%' },
+        { t: 'toggle', k: 'bolo', label: t.lblBolo },
+        { t: 'toggle', k: 'interstellar', label: t.lblInterstellar },
+        { t: 'note', text: t.noteRel },
+      ] },
+      { id: 'sky', title: t.secSky, open: false, items: [
+        { t: 'toggle', k: 'stars', label: t.lblStars },
+        { t: 'range', k: 'starBright', label: t.lblStarBright, min: 0, max: 4, step: 0.01, f: (v) => fmt(v, 2) + '×' },
+        { t: 'range', k: 'skyBright', label: t.lblSkyBright, min: 0, max: 4, step: 0.01, f: (v) => fmt(v, 2) + '×' },
+        { t: 'toggle', k: 'grid', label: t.lblGrid },
+        { t: 'toggle', k: 'jet', label: t.lblJet },
+      ] },
+      { id: 'img', title: t.secImg, open: false, items: [
+        { t: 'range', k: 'exposure', label: t.lblExposure, min: 0.1, max: 6, step: 0.01, log: true, f: (v) => fmt(v, 2) },
+        { t: 'range', k: 'bloom', label: t.lblBloom, min: 0, max: 3, step: 0.01, f: (v) => fmt(v, 2) },
+        { t: 'select', k: 'quality', label: t.lblQuality, options: Object.entries(QUALITY).map(([k, v]) => [k, t[v.labelKey] + ' · ' + v.maxSteps + ' ' + t.qSteps]) },
+        { t: 'toggle', k: 'autoRes', label: t.lblAutoRes },
+        { t: 'toggle', k: 'eht', label: t.lblEht },
+      ] },
+      { id: 'presets', title: t.secPresets, open: true, items: [{ t: 'presets' }] },
+      { id: 'actions', title: t.secActions, open: true, items: [{ t: 'actions' }] },
+      { id: 'eco', title: t.secEco, open: true, items: [{ t: 'eco' }] },
+    ];
+  }
 
   function toSlider(it, v) { return it.log ? Math.log(v / it.min) / Math.log(it.max / it.min) : (v - it.min) / (it.max - it.min); }
   function fromSlider(it, s) { return it.log ? it.min * Math.pow(it.max / it.min, s) : it.min + s * (it.max - it.min); }
 
   function buildPanel() {
     const panel = $('#panel');
-    for (const sec of SPEC) {
+    panel.querySelectorAll('details[data-sec]').forEach((el) => openState.set(el.dataset.sec, el.open));
+    panel.innerHTML = '';
+    for (const k of Object.keys(controls)) delete controls[k];
+    const t = L();
+    const spec = buildPanelSpec();
+    for (const sec of spec) {
       const det = document.createElement('details');
-      if (sec.open) det.open = true;
+      det.dataset.sec = sec.id;
+      det.open = openState.has(sec.id) ? openState.get(sec.id) : sec.open;
+      det.addEventListener('toggle', () => openState.set(sec.id, det.open));
       const sum = document.createElement('summary');
       sum.textContent = sec.title;
       det.appendChild(sum);
@@ -728,38 +813,90 @@
           for (const [v, l] of it.options) { const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o); }
           row.append(lab, sel);
           det.appendChild(row);
-          sel.addEventListener('change', () => { params[it.k] = sel.value; onParam(it.k); });
+          sel.addEventListener('change', () => {
+            params[it.k] = sel.value;
+            if (it.k === 'mass') { params.massOverride = 0; params.massOverrideDistKpc = 0; }
+            onParam(it.k);
+          });
           controls[it.k] = () => { sel.value = params[it.k]; };
           controls[it.k]();
         } else if (it.t === 'note') {
           const n = document.createElement('div'); n.className = 'note'; n.textContent = it.text;
           det.appendChild(n);
+        } else if (it.t === 'telemetry') {
+          const dl = document.createElement('dl');
+          dl.id = 'astroStats';
+          dl.className = 'telemetry-grid';
+          det.appendChild(dl);
         } else if (it.t === 'presets') {
           const g = document.createElement('div'); g.className = 'btns';
-          Object.entries(PRESETS).forEach(([k, pr], i) => {
-            const b = document.createElement('button'); b.className = 'btn'; b.textContent = pr.label;
-            b.title = 'Kısayol: ' + (i + 1);
+          Object.keys(PRESETS).forEach((k, i) => {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = t.presets[k];
+            b.title = t.shortcutTip + (i + 1);
             b.addEventListener('click', () => applyPreset(k));
             g.appendChild(b);
           });
           det.appendChild(g);
         } else if (it.t === 'actions') {
           const g = document.createElement('div'); g.className = 'btns';
-          const mk = (label, fn, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', fn); g.appendChild(b); };
-          mk('Kara deliğe düş', () => setMode('plunge'), 'warm wide');
-          mk('Otomatik tur (T)', () => setMode('tour'), 'wide');
-          mk('Ekran görüntüsü', () => { shotRequested = true; });
-          mk('Tam ekran', toggleFullscreen);
-          mk('Arayüzü gizle (H)', () => document.body.classList.add('hide-ui'));
-          mk('Paneli kapat (P)', () => document.body.classList.add('panel-closed'));
-          mk('Işık yolları diyagramı', () => { document.body.classList.toggle('no-diagram'); diagDirty = true; }, 'wide');
+          const mk = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', fn); g.appendChild(b); };
+          mk(t.actPlunge, () => setMode('plunge'), 'warm wide');
+          mk(t.actTour, () => setMode('tour'), 'wide');
+          mk(t.actGw, () => toggleGw(), 'wide');
+          mk(t.actShot, () => { shotRequested = true; });
+          mk(t.actFull, toggleFullscreen);
+          mk(t.actShare, shareState);
+          mk(t.actHideUi, () => document.body.classList.add('hide-ui'));
+          mk(t.actClosePanel, () => document.body.classList.add('panel-closed'));
+          mk(t.actDiagram, () => { document.body.classList.toggle('no-diagram'); diagDirty = true; }, 'wide');
           det.appendChild(g);
+        } else if (it.t === 'eco') {
+          const wrap = document.createElement('div');
+          wrap.className = 'eco-links';
+          for (const [href, label] of t.ecoLinks) {
+            const a = document.createElement('a');
+            a.className = 'btn';
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = label;
+            wrap.appendChild(a);
+          }
+          det.appendChild(wrap);
         }
       }
       panel.appendChild(det);
     }
+    if (lastCamInfo) updateTelemetry(lastCamInfo);
   }
   function syncControl(k) { if (controls[k]) controls[k](); }
+
+  function updateTelemetry(camInfo) {
+    const dl = $('#astroStats');
+    if (!dl || !camInfo) return;
+    const t = L();
+    const a = camInfo.a;
+    const mi = activeMassInfo();
+    const M = mi.m;
+    const X = camInfo.X;
+    const r = P.kerrR(X[0], X[1], X[2], a);
+    const theta = Math.acos(clamp(X[2] / Math.max(r, 1e-6), -1, 1));
+    const ergo = P.ergosphere(a, theta);
+    const omegaHz = (P.horizonOmega(a) / (M * P.TG_SOLAR_S)) / (2 * Math.PI);
+    const effPct = P.radiativeEfficiency(a) * 100;
+    const sm = P.shadowMetrics(a, M, mi.distKpc);
+    const th = P.hawkingTemp(M, a);
+    const tidal = camInfo.inside ? t.tHorizon : fmtSci(P.tidalAccelG(r, M, 1.8), 'g');
+    const shText = `${fmt(sm.widthM, 2)} M (${fmt(sm.asymmetry * 100, 1)}% D)` + (sm.angularUas > 0.05 ? ` · ${fmt(sm.angularUas, 1)} µas` : '');
+
+    dl.innerHTML =
+      `<dt>${t.tErgo}</dt><dd>${fmt(ergo, 3)} M</dd>` +
+      `<dt>${t.tOmega}</dt><dd class="cool">${fmtFreqHz(omegaHz)}</dd>` +
+      `<dt>${t.tEff}</dt><dd class="gold">%${fmt(effPct, 1)}</dd>` +
+      `<dt>${t.tShadow}</dt><dd>${shText}</dd>` +
+      `<dt>${t.tHawking}</dt><dd>${fmtSci(th, 'K')}</dd>` +
+      `<dt>${t.tTidal}</dt><dd>${tidal}</dd>`;
+  }
 
   function onParam(k) {
     stopTour();
@@ -787,26 +924,177 @@
     updateModeButtons();
     diagDirty = true;
     histValid = false;
-    if (!quiet) toast(pr.label, '');
+    if (!quiet) toast(L().presets[key], '');
   }
 
-  /* --- Otomatik tur: sahneler arasında kararma geçişli, açıklamalı gezinti --- */
+  /* ------------------------------------------------------------------ */
+  /* GW Chirp Lab (LIGO / Virgo / KAGRA)                                  */
+  /* ------------------------------------------------------------------ */
+  let selectedGwId = 'gw150914';
+  let lastGwShift = 1;
+
+  function drawGwWaveform(playU) {
+    const c = $('#gwCanvas');
+    if (!c || !GW) return;
+    const ev = GW.EVENTS[selectedGwId];
+    const wf = GW.synthesizeWaveform(ev, 460);
+    const ctx = c.getContext('2d');
+    const W = c.width, Hh = c.height;
+    ctx.clearRect(0, 0, W, Hh);
+
+    // Arka plan ızgara ve sıfır ekseni
+    ctx.strokeStyle = 'rgba(240, 171, 197, 0.10)';
+    ctx.lineWidth = 1;
+    for (let x = 1; x < 6; x++) {
+      const px = (x / 6) * W;
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, Hh); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(0, Hh / 2); ctx.lineTo(W, Hh / 2); ctx.stroke();
+
+    // Birleşme (merger) dikey çizgisi
+    const xm = wf.tMerger * (W - 20) + 10;
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(232, 184, 109, 0.45)';
+    ctx.beginPath(); ctx.moveTo(xm, 8); ctx.lineTo(xm, Hh - 8); ctx.stroke();
+    ctx.restore();
+
+    // Dalga biçimi eğrisi
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#8fb7ff');
+    grad.addColorStop(0.7, '#f0abc5');
+    grad.addColorStop(0.78, '#ffe1ea');
+    grad.addColorStop(1, '#e8b86d');
+    ctx.beginPath();
+    for (let i = 0; i < wf.samples.length; i++) {
+      const px = 10 + (i / (wf.samples.length - 1)) * (W - 20);
+      const py = Hh * 0.5 - wf.samples[i] * (Hh * 0.39);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (typeof playU === 'number') {
+      const cx = 10 + clamp(playU, 0, 1) * (W - 20);
+      ctx.strokeStyle = '#ffe1ea';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx, 4); ctx.lineTo(cx, Hh - 4); ctx.stroke();
+    }
+  }
+
+  function syncGwUi() {
+    if (!GW) return;
+    const t = L();
+    const ev = GW.EVENTS[selectedGwId];
+    const wf = GW.synthesizeWaveform(ev, 120);
+    const evBox = $('#gwEvents');
+    if (evBox) {
+      evBox.innerHTML = '';
+      for (const id of Object.keys(GW.EVENTS)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn' + (id === selectedGwId ? ' warm' : '');
+        b.textContent = GW.EVENTS[id].name;
+        b.dataset.gwId = id;
+        b.addEventListener('click', () => {
+          GW.stopAudio();
+          lastGwShift = 1;
+          selectedGwId = id;
+          syncGwUi();
+        });
+        evBox.appendChild(b);
+      }
+    }
+    const stats = $('#gwStats');
+    if (stats) {
+      const s = (k, v) => `<div class="gw-stat"><span>${k}</span><b>${v}</b></div>`;
+      stats.innerHTML =
+        s(t.gwMc, `${fmt(wf.mc, 2)} M☉`) +
+        s(t.gwFisco, `${fmt(wf.fIsco, 1)} Hz`) +
+        s(t.gwFrd, `${fmt(wf.qnm.fDetector, 1)} Hz`) +
+        s(t.gwTau, `${fmt(wf.qnm.tauDetectorMs, 2)} ms`) +
+        s(t.gwSpin, `${fmt(ev.af, 2)}`) +
+        s(t.gwRad, `${fmt(ev.dE, 2)} M☉c²`);
+    }
+    const note = $('#gwShiftNote');
+    if (note) note.textContent = lastGwShift > 1 ? t.gwShiftNote.replace('{s}', String(lastGwShift)) : `${ev.name} · ${curLang === 'en' ? ev.labelEn : ev.labelTr} (${fmt(ev.m1, 1)} + ${fmt(ev.m2, 1)} → ${fmt(ev.mf, 1)} M☉)`;
+    const pb = $('#gwPlayBtn');
+    if (pb) {
+      const playing = GW.isPlaying();
+      pb.innerHTML = playing
+        ? `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg><span>${t.gwStop}</span>`
+        : `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>${t.gwPlay}</span>`;
+    }
+    const ab = $('#gwApplyBtn');
+    if (ab) {
+      const sp = ab.querySelector('span');
+      if (sp) sp.textContent = t.gwApply;
+    }
+    drawGwWaveform(null);
+  }
+
+  function toggleGw(force) {
+    const show = typeof force === 'boolean' ? force : !document.body.classList.contains('show-gw');
+    document.body.classList.toggle('show-gw', show);
+    const btn = $('#gwToggleBtn');
+    if (btn) btn.classList.toggle('warm', show);
+    if (!show && GW) GW.stopAudio();
+    if (show) syncGwUi();
+  }
+
+  if (GW) {
+    $('#gwToggleBtn')?.addEventListener('click', () => toggleGw());
+    $('#gwClose')?.addEventListener('click', () => toggleGw(false));
+    $('#gwPlayBtn')?.addEventListener('click', () => {
+      if (GW.isPlaying()) {
+        GW.stopAudio();
+        lastGwShift = 1;
+        syncGwUi();
+        return;
+      }
+      const ev = GW.EVENTS[selectedGwId];
+      const res = GW.playAudio(ev, (u) => drawGwWaveform(u), () => syncGwUi());
+      lastGwShift = res.shifted || 1;
+      syncGwUi();
+    });
+    $('#gwApplyBtn')?.addEventListener('click', () => {
+      const ev = GW.EVENTS[selectedGwId];
+      const t = L();
+      stopTour();
+      if (plunge.active) endPlunge(true);
+      params.spin = clamp(ev.af, 0, 0.998);
+      params.massOverride = ev.mf;
+      params.massOverrideDistKpc = ev.dlMpc * 1000;
+      if (selectedGwId === 'gw150914') { params.mass = 'gw150914'; params.massOverride = 0; }
+      params.incl = 78;
+      params.dist = 18;
+      params.fov = 52;
+      cam.tDist = params.dist;
+      cam.tIncl = params.incl * DEG;
+      for (const k of Object.keys(controls)) syncControl(k);
+      updateProfile();
+      diagDirty = true;
+      histValid = false;
+      toast(t.gwAppliedTitle, t.gwAppliedSub.replace('{name}', ev.name).replace('{mf}', fmt(ev.mf, 1)).replace('{af}', fmt(ev.af, 2)));
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Otomatik tur                                                         */
+  /* ------------------------------------------------------------------ */
   const TOUR = [
-    { p: ['fiziksel'], dur: 15, t: 'Fiziksel görünüm', s: 'Yaklaşan taraf Doppler etkisiyle parlak ve mavimsi, uzaklaşan taraf sönük ve kızıl' },
-    { p: ['gargantua'], dur: 13, t: 'Interstellar tarzı', s: 'a = 0,99 · renk kayması kapalı · hızlı dönme gölgeyi D biçiminde basıklaştırır' },
-    { p: ['fiziksel', 'kutup'], dur: 11, t: 'Kutup üstünden', s: 'Disk yüzden görünür; ince foton halkası gölgeyi çepeçevre sarar' },
-    { p: ['fiziksel', 'yakin'], dur: 11, t: 'Yakın geçiş', s: '7,5 M uzaklıkta görüş alanının büyük kısmı bükülmüş ışıktır' },
-    { p: ['lens'], dur: 11, t: 'Lens haritası', s: 'Gökyüzüne çizilen ızgara: Einstein halkası ve iç içe görüntüler' },
-    { p: ['m87'], dur: 9, t: 'M87* · EHT gözüyle', s: 'Aynı fizik 1,3 mm VLBI çözünürlüğünde: 2019 fotoğrafının benzeri' },
-    { p: ['fiziksel', 'jet'], dur: 11, t: 'Göreli jet', s: 'Dönme ekseni boyunca ışık hızına yakın plazma, Doppler ile güçlenir' },
-    { p: ['fiziksel'], plunge: true, t: 'Kara deliğe düşüş', s: 'Gerçek serbest düşüş jeodeziği: olay ufkunun içine' },
+    { p: ['fiziksel'], dur: 15 },
+    { p: ['gargantua'], dur: 13 },
+    { p: ['fiziksel', 'kutup'], dur: 11 },
+    { p: ['fiziksel', 'yakin'], dur: 11 },
+    { p: ['lens'], dur: 11 },
+    { p: ['m87'], dur: 9 },
+    { p: ['fiziksel', 'jet'], dur: 11 },
+    { p: ['fiziksel'], plunge: true },
   ];
   const tour = { active: false, i: -1, t0: 0, fade: 1 };
-  function startTour() {
-    tour.active = true;
-    tour.i = -1;
-    nextScene();
-  }
+  function startTour() { tour.active = true; tour.i = -1; nextScene(); }
   function stopTour() {
     if (!tour.active) return;
     tour.active = false;
@@ -828,7 +1116,8 @@
     }
     tour.t0 = performance.now();
     tour.fade = 0;
-    toast(sc.t, sc.s, 4200);
+    const pair = L().tour[tour.i];
+    toast(pair[0], pair[1], 4200);
     updateModeButtons();
     histValid = false;
   }
@@ -856,6 +1145,8 @@
   $('#infoBtn').addEventListener('click', () => document.body.classList.add('show-info'));
   $('#infoClose').addEventListener('click', () => document.body.classList.remove('show-info'));
   $('#info').addEventListener('click', (e) => { if (e.target.id === 'info') document.body.classList.remove('show-info'); });
+  $('#shareBtn')?.addEventListener('click', shareState);
+  $('#langBtn')?.addEventListener('click', () => applyLanguage(curLang === 'tr' ? 'en' : 'tr'));
 
   let toastTimer = 0;
   function toast(big, small, ms) {
@@ -868,7 +1159,68 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Işık yolları diyagramı (ekvator düzlemi, JS jeodezik çözücü)         */
+  /* Çift Dil (TR / EN) Uygulayıcısı                                       */
+  /* ------------------------------------------------------------------ */
+  function applyLanguage(nextLang, skipPanel) {
+    curLang = nextLang === 'en' ? 'en' : 'tr';
+    const t = L();
+    document.documentElement.lang = curLang;
+    document.title = t.pageTitle;
+
+    const lTitle = $('#loaderTitle');
+    if (lTitle) {
+      lTitle.textContent = '';
+      for (const ch of t.loaderTitle) {
+        if (ch === ' ') lTitle.appendChild(document.createTextNode(' '));
+        else { const sp = document.createElement('span'); sp.textContent = ch; lTitle.appendChild(sp); }
+      }
+    }
+    const lSub = $('#loaderSub'); if (lSub) lSub.textContent = t.loaderSub;
+    const lMeta = $('#loaderMeta');
+    if (lMeta) lMeta.innerHTML = t.loaderMeta.map((x) => `<span>${x}</span>`).join('<span class="dot">·</span>');
+
+    $('#titleText').textContent = t.title;
+    $('#subtitleText').textContent = t.subtitle;
+    $('#infoBtn').textContent = t.btnInfo;
+    const gwSpan = $('#gwToggleBtn span'); if (gwSpan) gwSpan.textContent = t.btnGw;
+    $('#langBtn').textContent = t.btnLang;
+    const shSpan = $('#shareBtn span'); if (shSpan) shSpan.textContent = t.btnShare;
+    const ghSpan = $('#ghLink span'); if (ghSpan) ghSpan.textContent = t.btnGithub;
+
+    const modeMap = { cinematic: t.modeCin, orbit: t.modeOrbit, plunge: t.modePlunge, tour: t.modeTour };
+    document.querySelectorAll('#modes button').forEach((b) => { if (modeMap[b.dataset.mode]) b.textContent = modeMap[b.dataset.mode]; });
+
+    $('#panelToggle').textContent = t.panelToggle;
+    $('#diagTitle').textContent = t.diagTitle;
+    $('#diagramClose').title = t.diagHide;
+    $('#hint').textContent = t.hint;
+    $('#ehtLabel').textContent = t.ehtLabel;
+
+    $('#gwTitle').textContent = t.gwTitle;
+    $('#gwSub').textContent = t.gwSub;
+    $('#gwClose').setAttribute('aria-label', t.infoClose);
+
+    $('#infoTitle').textContent = t.infoTitle;
+    $('#infoSub').textContent = t.infoSub;
+    $('#infoClose').textContent = t.infoClose;
+    $('#infoBody').innerHTML = t.infoSections.map(([h, p]) => `<h4>${h}</h4><p>${p}</p>`).join('');
+    $('#infoKeys').textContent = t.infoKeys;
+
+    if (!skipPanel) buildPanel();
+    syncGwUi();
+    diagDirty = true;
+
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (curLang === 'en') sp.set('lang', 'en');
+      else sp.delete('lang');
+      const q = sp.toString();
+      history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
+    } catch (_) {}
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Işık yolları diyagramı                                               */
   /* ------------------------------------------------------------------ */
   const dg = $('#diagram');
   const dctx = dg.getContext('2d');
@@ -912,15 +1264,15 @@
       for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
       diagPaths.push({ pts, len, fate, al });
     }
-    const legend = $('#diagramLegend');
-    legend.innerHTML =
-      '<i style="background:#8fc3ff"></i>kaçan ışın &nbsp; <i style="background:#c0503a"></i>ufka düşen<br>' +
-      '<i style="background:#ffd28a;height:1px"></i>foton yörüngesi ' + fmt(P.photonOrbit(a, true), 2) + ' / ' + fmt(P.photonOrbit(a, false), 2) + ' M<br>' +
-      '<i style="background:#f0abc5;height:1px"></i>ISCO ' + fmt(P.isco(a), 2) + ' M &nbsp; <i style="background:rgba(255,255,255,.4);height:1px"></i>ergosfer';
+    const t = L();
+    $('#diagramLegend').innerHTML =
+      `<i style="background:#8fc3ff"></i>${t.diagEscape} &nbsp; <i style="background:#c0503a"></i>${t.diagCapture}<br>` +
+      `<i style="background:#ffd28a;height:1px"></i>${t.diagPhoton} ${fmt(P.photonOrbit(a, true), 2)} / ${fmt(P.photonOrbit(a, false), 2)} M<br>` +
+      `<i style="background:#f0abc5;height:1px"></i>${t.diagIsco} ${fmt(P.isco(a), 2)} M &nbsp; <i style="background:rgba(255,255,255,.4);height:1px"></i>${t.diagErgo}`;
   }
   function drawDiagram(time) {
     if (document.body.classList.contains('no-diagram') || document.body.classList.contains('hide-ui')) return;
-    const key = [params.spin.toFixed(3), Math.round(cam.dist * 4), Math.round(cam.az * 40)].join('|');
+    const key = [params.spin.toFixed(3), Math.round(cam.dist * 4), Math.round(cam.az * 40), curLang].join('|');
     if (diagDirty || key !== diagKey) { computeDiagram(); diagKey = key; diagDirty = false; }
     const W = dg.width, Hh = dg.height;
     const c = dctx;
@@ -937,7 +1289,6 @@
       if (fill) { c.fillStyle = fill; c.fill(); }
       if (style) { c.strokeStyle = style; c.lineWidth = lw || 1; c.stroke(); }
     };
-    // disk
     if (params.disk) {
       const rin = P.isco(a), rout = Math.min(params.rout, diagView * 1.4);
       const g = c.createRadialGradient(W / 2, Hh / 2, s * rin, W / 2, Hh / 2, s * rout);
@@ -949,7 +1300,6 @@
       c.arc(W / 2, Hh / 2, s * Math.sqrt(rin * rin + a * a), 0, Math.PI * 2, true);
       c.fillStyle = g; c.fill();
     }
-    // yollar
     for (const p of diagPaths) {
       c.beginPath();
       for (let k = 0; k < p.pts.length; k++) {
@@ -961,13 +1311,12 @@
       c.lineWidth = 1.2;
       c.stroke();
     }
-    // ışık kameraya doğru ilerler (yolun ucundan kameraya)
     for (let i = 0; i < diagPaths.length; i++) {
       const p = diagPaths[i];
       if (p.fate === 'capture') continue;
-      const L = p.len[p.len.length - 1];
-      const ph = (time * 0.00045 * 60 / Math.max(L, 1) + i * 0.137) % 1;
-      const target = L * (1 - ph);
+      const Llen = p.len[p.len.length - 1];
+      const ph = (time * 0.00045 * 60 / Math.max(Llen, 1) + i * 0.137) % 1;
+      const target = Llen * (1 - ph);
       let k = 1;
       while (k < p.len.length - 1 && p.len[k] < target) k++;
       const f = (target - p.len[k - 1]) / Math.max(p.len[k] - p.len[k - 1], 1e-6);
@@ -976,13 +1325,11 @@
       c.beginPath(); c.arc(sx, sy, 2.2, 0, Math.PI * 2);
       c.fillStyle = 'rgba(210,235,255,0.95)'; c.fill();
     }
-    // karakteristik yarıçaplar
-    circ(2, 'rgba(255,255,255,0.25)', [3, 4], 1);                         // ergosfer (ekvator)
-    circ(P.photonOrbit(a, true), 'rgba(255,210,138,0.6)', [2, 3], 1);    // ileri yönlü foton yörüngesi
-    circ(P.photonOrbit(a, false), 'rgba(255,210,138,0.6)', [2, 3], 1);   // geri yönlü
+    circ(2, 'rgba(255,255,255,0.25)', [3, 4], 1);
+    circ(P.photonOrbit(a, true), 'rgba(255,210,138,0.6)', [2, 3], 1);
+    circ(P.photonOrbit(a, false), 'rgba(255,210,138,0.6)', [2, 3], 1);
     circ(P.isco(a), 'rgba(240,171,197,0.85)', [1, 3], 1);
     circ(P.horizon(a), 'rgba(255,255,255,0.4)', [], 1, '#000');
-    // dönme yönü oku
     c.setLineDash([]);
     if (a > 0.01) {
       const rA = s * Math.sqrt(P.horizon(a) ** 2 + a * a) * 0.62;
@@ -993,12 +1340,11 @@
       c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex + 5, ey - 5); c.lineTo(ex - 5, ey - 2); c.closePath();
       c.fillStyle = 'rgba(240,171,197,0.85)'; c.fill();
     }
-    // kamera
     const [cx, cy] = map(diagCam[0], diagCam[1]);
     c.beginPath(); c.arc(cx, cy, 4, 0, Math.PI * 2); c.fillStyle = '#f0abc5'; c.fill();
     c.font = '18px -apple-system, system-ui, sans-serif';
     c.fillStyle = 'rgba(255,255,255,0.5)';
-    c.fillText('kamera', cx + 8, cy - 6);
+    c.fillText(L().diagCam, cx + 8, cy - 6);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1006,26 +1352,30 @@
   /* ------------------------------------------------------------------ */
   function fmtTime(sec) {
     const a = Math.abs(sec);
+    const en = curLang === 'en';
     if (a < 1e-3) return fmt(sec * 1e6, 1) + ' µs';
     if (a < 1) return fmt(sec * 1e3, 1) + ' ms';
-    if (a < 60) return fmt(sec, 1) + ' sn';
-    if (a < 3600) return Math.floor(a / 60) + ' dk ' + Math.round(a % 60) + ' sn';
-    if (a < 86400 * 2) return Math.floor(a / 3600) + ' sa ' + Math.round((a % 3600) / 60) + ' dk';
-    if (a < 86400 * 365 * 2) return fmt(a / 86400, 1) + ' gün';
-    return fmt(a / (86400 * 365.25), 1) + ' yıl';
+    if (a < 60) return fmt(sec, 1) + (en ? ' s' : ' sn');
+    if (a < 3600) return Math.floor(a / 60) + (en ? ' min ' : ' dk ') + Math.round(a % 60) + (en ? ' s' : ' sn');
+    if (a < 86400 * 2) return Math.floor(a / 3600) + (en ? ' h ' : ' sa ') + Math.round((a % 3600) / 60) + (en ? ' m' : ' dk');
+    if (a < 86400 * 365 * 2) return fmt(a / 86400, 1) + (en ? ' d' : ' gün');
+    return fmt(a / (86400 * 365.25), 1) + (en ? ' yr' : ' yıl');
   }
   function fmtLen(km) {
+    const en = curLang === 'en';
     if (km < 1000) return fmt(km, 1) + ' km';
-    if (km < 1e6) return fmt(km / 1000, 1) + ' bin km';
-    if (km < 1.5e8) return fmt(km / 1e6, 1) + ' milyon km';
+    if (km < 1e6) return fmt(km / 1000, 1) + (en ? 'k km' : ' bin km');
+    if (km < 1.5e8) return fmt(km / 1e6, 1) + (en ? 'M km' : ' milyon km');
     return fmt(km / 1.495978707e8, 2) + ' AU';
   }
   let fpsAvg = 60, frameMsAvg = 16.7;
   function updateHud(camInfo) {
+    const t = L();
+    const en = curLang === 'en';
     const a = camInfo.a;
-    const M = MASSES[params.mass].m;
-    const tg = M * 4.925490947e-6;   // GM/c³ [s]
-    const rg = M * 1.476625;         // GM/c² [km]
+    const M = activeMassInfo().m;
+    const tg = M * P.TG_SOLAR_S;
+    const rg = M * P.RG_SOLAR_KM;
     const rh = P.horizon(a), rin = P.isco(a);
     const X = camInfo.X;
     const r = P.kerrR(X[0], X[1], X[2], a);
@@ -1034,12 +1384,14 @@
     const q = QUALITY[params.quality];
     const lines = [];
     lines.push(`<b>a/M</b> ${fmt(a, 3)}   <b>r<sub>+</sub></b> ${fmt(rh, 3)} M   <b>r<sub>−</sub></b> ${fmt(P.innerHorizon(a), 3)} M`);
-    lines.push(`<b>ISCO</b> ${fmt(rin, 3)} M   <b>foton küresi</b> ${fmt(P.photonOrbit(a, true), 2)} / ${fmt(P.photonOrbit(a, false), 2)} M`);
-    lines.push(`<b>ufuk yarıçapı</b> <span class="hot">${fmtLen(Math.sqrt(rh * rh + a * a) * rg)}</span>   <b>ISCO turu</b> <span class="hot">${fmtTime(Tisco * tg)}</span>`);
-    lines.push(`<b>kamera</b> r = ${fmt(r, 2)} M · θ = ${fmt(Math.acos(clamp(X[2] / Math.max(r, 1e-6), -1, 1)) / DEG, 1)}°   <b>saat hızı</b> <span class="cool">dτ/dt = ${camInfo.inside ? '(ufuk içi)' : fmt(dtau, 4)}</span>`);
-    lines.push(`<b>simülasyon</b> ${params.paused ? 'durdu' : fmt(params.timeScale, 1) + ' M/sn = ' + fmtTime(params.timeScale * tg) + '/sn'}`);
-    lines.push(`<b>ışın izleme</b> ${rw}×${rhgt} → ${ow}×${oh} TAAU · en çok ${q.maxSteps} adım · RK4 · ${Math.round(fpsAvg)} fps`);
+    lines.push(`<b>ISCO</b> ${fmt(rin, 3)} M   <b>${en ? 'photon orbit' : 'foton küresi'}</b> ${fmt(P.photonOrbit(a, true), 2)} / ${fmt(P.photonOrbit(a, false), 2)} M`);
+    lines.push(`<b>${en ? 'horizon radius' : 'ufuk yarıçapı'}</b> <span class="hot">${fmtLen(Math.sqrt(rh * rh + a * a) * rg)}</span>   <b>${en ? 'ISCO orbit' : 'ISCO turu'}</b> <span class="hot">${fmtTime(Tisco * tg)}</span>`);
+    lines.push(`<b>${en ? 'camera' : 'kamera'}</b> r = ${fmt(r, 2)} M · θ = ${fmt(Math.acos(clamp(X[2] / Math.max(r, 1e-6), -1, 1)) / DEG, 1)}°   <b>${en ? 'clock rate' : 'saat hızı'}</b> <span class="cool">dτ/dt = ${camInfo.inside ? t.hudClockIn : fmt(dtau, 4)}</span>`);
+    lines.push(`<b>${en ? 'simulation' : 'simülasyon'}</b> ${params.paused ? t.hudStopped : fmt(params.timeScale, 1) + (en ? ' M/s = ' : ' M/sn = ') + fmtTime(params.timeScale * tg) + (en ? '/s' : '/sn')}`);
+    lines.push(`<b>${en ? 'ray trace' : 'ışın izleme'}</b> ${rw}×${rhgt} → ${ow}×${oh} TAAU · max ${q.maxSteps} · RK4 · ${Math.round(fpsAvg)} fps`);
     $('#hud').innerHTML = lines.join('\n');
+
+    updateTelemetry(camInfo);
 
     if (plunge.active) {
       const u = camInfo.u;
@@ -1049,13 +1401,13 @@
         if (us) {
           const g = P.metric(X, a).g;
           const gamma = -P.dot4(g, u, us);
-          speed = 'durağan gözlemciye göre hız ' + fmt(Math.sqrt(Math.max(0, 1 - 1 / (gamma * gamma))), 3) + ' c';
+          speed = `${t.hudSpeed} ${fmt(Math.sqrt(Math.max(0, 1 - 1 / (gamma * gamma))), 3)} c`;
         }
       }
-      const inside = camInfo.inside ? '<div class="inside">olay ufkunun içindesin · r artık bir zaman koordinatı gibi davranıyor</div>' : '';
+      const inside = camInfo.inside ? `<div class="inside">${t.hudInside}</div>` : '';
       $('#plungeHud').innerHTML = `<div class="r">r = ${fmt(r, 3)} M</div>` +
-        `özzaman τ = ${fmt(plunge.tau, 2)} M (${fmtTime(plunge.tau * tg)}) ${speed ? '· ' + speed : ''}` + inside +
-        `<div style="opacity:.55;margin-top:4px">sürükle: etrafına bak · Esc: çık</div>`;
+        `${en ? 'proper time' : 'özzaman'} τ = ${fmt(plunge.tau, 2)} M (${fmtTime(plunge.tau * tg)}) ${speed ? '· ' + speed : ''}` + inside +
+        `<div style="opacity:.55;margin-top:4px">${t.hudEscExit}</div>`;
     }
   }
 
@@ -1068,7 +1420,6 @@
   let shotRequested = false;
   let fade = 0;
   let lastCamSig = null;
-  // Panel açıkken görüntünün optik merkezini görünür alanın ortasına kaydır (lens kaydırma)
   let centerShift = 0;
   function targetCenterShift() {
     const dpr = cw / Math.max(1, window.innerWidth);
@@ -1084,11 +1435,9 @@
     const rCam = P.kerrR(X[0], X[1], X[2], a);
     const rh = P.horizon(a);
     const rin = P.isco(a);
-    // dikey ekranlarda yatay görüş çok daralmasın
     const aspect = cw / ch;
     const tanHalf = Math.tan(cam.fov * DEG / 2) * Math.max(1, Math.min(1 / aspect, 2) * 0.8);
 
-    // Kamera hareketi → TAA karışımı
     const sig = [X[0], X[1], X[2], T.eF[1], T.eF[2], T.eF[3], cam.fov];
     let moving = 0;
     if (lastCamSig) {
@@ -1109,7 +1458,6 @@
 
     const jit = [halton((frameIdx % 16) + 1, 2) - 0.5, halton((frameIdx % 16) + 1, 3) - 0.5];
 
-    // 1) Işın izleme
     gl.bindFramebuffer(gl.FRAMEBUFFER, traceRT.fb);
     gl.viewport(0, 0, rw, rhgt);
     const tr = progs.trace.use();
@@ -1136,7 +1484,6 @@
     gpuEnd(gq);
 
     const gpq = gpuBegin();
-    // 2) TAAU (zamansal üst örnekleme)
     if (alpha < 0.999) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, neighRT.fb);
       gl.viewport(0, 0, rw, rhgt);
@@ -1158,7 +1505,6 @@
     histValid = true;
     const hdr = histRT[histIdx];
 
-    // 3) Bloom
     let prev = hdr;
     const dn = progs.down.use();
     for (let i = 0; i < bloomRT.length; i++) {
@@ -1172,7 +1518,6 @@
     }
     let ehtLevel = 0;
     if (params.eht) {
-      // EHT ışın genişliği ≈ gölge yarıçapının ~%55'i (M87*: 20 µas / 42 µas halka çapı)
       const shadowPx = Math.asin(Math.min(1, 5.2 / Math.max(rCam, 5.3))) / (2 * tanHalf / rhgt);
       const sigmaPx = shadowPx * 0.55 / 2.355;
       ehtLevel = clamp(Math.floor(Math.log2(Math.max(sigmaPx, 1) / 0.9)), 0, bloomRT.length - 1);
@@ -1200,7 +1545,6 @@
       draw();
     }
 
-    // Düşüşte otomatik pozlama (yalnız karartır; referans = düşüş başlangıcı)
     const aeOn = plunge.active && !params.eht;
     if (aeOn) {
       if (!aeRT) aeRT = [createTarget(1, 1), createTarget(1, 1)];
@@ -1218,7 +1562,6 @@
       aeReset = true;
     }
 
-    // 4) Birleştirme
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, cw, ch);
     const cp = progs.comp.use();
@@ -1247,7 +1590,8 @@
         aEl.click();
         setTimeout(() => URL.revokeObjectURL(aEl.href), 4000);
       }, 'image/png');
-      toast('Ekran görüntüsü', 'PNG olarak indirildi');
+      const t = L();
+      toast(t.toastShotTitle, t.toastShotSub);
     }
     frameIdx++;
   }
@@ -1280,19 +1624,19 @@
       if (plunge.ending) {
         const e = (now - plunge.ending) / 1000;
         fade = clamp(1 - (e - 0.8) / 1.2, 0, 1);
-        if (e > 2.4) { endPlunge(false); toast('Yörüngeye dönüldü', ''); }
+        if (e > 2.4) { endPlunge(false); toast(L().toastOrbitReturn, ''); }
       }
     } else {
       fade = Math.min(1, fade + dt / 1.6);
     }
     updateTour(now);
     const camInfo = updateCamera(dt);
+    lastCamInfo = camInfo;
     const cs = targetCenterShift();
     if (Math.abs(cs - centerShift) > 0.5) { centerShift += (cs - centerShift) * (1 - Math.exp(-dt * 5)); histValid = histValid && Math.abs(cs - centerShift) < 2; }
     else centerShift = cs;
     render(camInfo, dt);
 
-    // Uyarlanır çözünürlük
     if (started) {
       frameMsAvg = frameMsAvg * 0.92 + frameMs * 0.08;
       fpsAvg = 1000 / frameMsAvg;
@@ -1315,61 +1659,65 @@
     }
   }
 
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('GPU bağlamı kaybedildi. Sayfayı yenileyin.'); });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(L().errLost); });
 
   async function init() {
+    const t = L();
     try {
-      Loader.set(6, 'WebGL 2 donanımı ve grafik boru hattı başlatılıyor...');
+      applyLanguage(curLang, true);
+      Loader.set(6, t.loaderStageGpu);
       await yieldFrame();
 
-      Loader.set(12, 'Kozmik gökyüzü üreteci derleniyor...');
+      Loader.set(12, t.loaderStageSky);
       await yieldFrame();
       progs.skygen = makeProg(SH.SKYGEN, 'skygen');
 
-      Loader.set(22, 'Kerr jeodezik ışın izleyici derleniyor...');
+      Loader.set(22, t.loaderStageTrace);
       await yieldFrame();
       progs.trace = makeProg(SH.TRACE, 'trace');
 
-      Loader.set(30, 'Zamansal kenar yumuşatma (TAAU) derleniyor...');
+      Loader.set(30, t.loaderStageTaa);
       await yieldFrame();
       progs.taa = makeProg(SH.TAA, 'taa');
       progs.neigh = makeProg(SH.NEIGH, 'neigh');
 
-      Loader.set(38, 'Piramit parlama (Bloom) süzgeçleri derleniyor...');
+      Loader.set(38, t.loaderStageBloom);
       await yieldFrame();
       progs.down = makeProg(SH.DOWN, 'down');
       progs.up = makeProg(SH.UP, 'up');
 
-      Loader.set(44, 'Görüntü birleştirici ve EHT modülleri derleniyor...');
+      Loader.set(44, t.loaderStageComp);
       await yieldFrame();
       progs.comp = makeProg(SH.COMPOSITE, 'composite');
       progs.skyview = makeProg(SH.SKYVIEW, 'skyview');
       progs.maxlum = makeProg(SH.MAXLUM, 'maxlum');
       progs.autoexp = makeProg(SH.AUTOEXP, 'autoexp');
 
-      Loader.set(50, 'Fizik profilleri ve arayüz kuruluyor...');
+      Loader.set(50, t.loaderStagePanel);
       updateProfile();
       buildPanel();
       if (qs.get('ui') === '0') document.body.classList.add('hide-ui');
       if (qs.get('panel') === '0' || window.innerWidth < 1280) document.body.classList.add('panel-closed');
       if (qs.get('diagram') === '0' || window.innerWidth < 1400) document.body.classList.add('no-diagram');
       if (params.eht) document.body.classList.add('eht');
+      if (qs.get('gw') === '1') toggleGw(true);
       updateModeButtons();
       checkSize();
       await yieldFrame();
 
-      Loader.set(55, 'Kozmik arka plan ve Samanyolu üretiliyor (%0)...');
+      Loader.set(55, t.loaderSkyProg.replace('{pct}', '0'));
       await buildSkyProgressive((ratio) => {
         const p = Math.round(55 + ratio * 32);
         const pct = Math.round(ratio * 100);
-        Loader.set(p, `Kozmik arka plan ve Samanyolu üretiliyor (%${pct})...`);
+        Loader.set(p, t.loaderSkyProg.replace('{pct}', String(pct)));
       });
       await yieldFrame();
 
-      Loader.set(90, 'Işın izleme boru hattı ısıtılıyor...');
+      Loader.set(90, t.loaderStageWarmup);
       await yieldFrame();
       checkSize();
       const camInfo = updateCamera(1 / 60);
+      lastCamInfo = camInfo;
       render(camInfo, 1 / 60);
       gl.flush();
       await yieldFrame();
@@ -1377,7 +1725,7 @@
       gl.flush();
       await yieldFrame();
 
-      Loader.set(100, 'Uzay-zaman hazır!');
+      Loader.set(100, t.loaderReadyBang);
       fade = 1.0;
       started = true;
       startT = performance.now();
@@ -1391,7 +1739,7 @@
       requestAnimationFrame(frame);
     } catch (e) {
       console.error(e);
-      fail('Başlatma hatası: ' + e.message);
+      fail(L().errInit + e.message);
     }
   }
 
@@ -1409,6 +1757,9 @@
     }
     return out;
   }
-  // Test/otomasyon için dışa açık durum
-  window.__bh = { params, cam, plunge, tour, startTour, stopTour, startPlunge, applyPreset, setMode, P, setScale, onParam, bench, hasTimer: !!tq, gpuQ, gpuPost, get scale() { return scale; }, get fps() { return fpsAvg; } };
+  window.__bh = {
+    params, cam, plunge, tour, startTour, stopTour, startPlunge, applyPreset, setMode, P, GW,
+    setScale, onParam, bench, setLang: (l) => applyLanguage(l), toggleGw, buildShareUrl,
+    hasTimer: !!tq, gpuQ, gpuPost, get scale() { return scale; }, get fps() { return fpsAvg; }
+  };
 })();

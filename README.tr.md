@@ -84,6 +84,9 @@ Geleneksel üç boyutlu grafiklerde kullanılan doku hileleri veya önceden rend
 ## Öne Çıkan Özellikler
 
 - **Kuramsal Doğruluk**: Hamilton denklemleri, ufukta tekil olmayan Kerr-Schild koordinatlarında analitik türevlerle ve uyarlanır adımlı 4. derece Runge-Kutta (RK4) sayısal integrasyonuyla çözülür.
+- **Astrofizik & Gelgit Telemetrisi (v2.0)**: 7 farklı kütle ölçeğinde (`Sgr A*`, `M87*`, `TON 618`, `GW150914`, `Cygnus X-1`, `Gargantua`, `10 M☉`) ergosfer sınırı $r_E(\theta)$, çerçeve sürükleme frekansı $\Omega_H$, Novikov–Thorne ışıma verimi $\eta(a_*)$, D-biçimli gölge asimetrisi & EHT mikroark-saniye çapı, Hawking sıcaklığı $T_H$ ve insan boyu (1,8 m) boyunca canlı spagettileşme/gelgit ivmesi ($g$).
+- **LIGO / Virgo / KAGRA Chirp Lab (v2.0)**: Gerçek GWOSC olayları (`GW150914`, `GW170817`, `GW190521`, `GW190814`, `GW230529`) için chirp kütlesi $\mathcal{M}_c$, ISCO frekansı, Berti, Cardoso & Will (2006) $l=m=2$ QNM sönümleme modları, canlı dalga biçimi tuvali, WebAudio chirp sesi ve tek tıkla kalıntıyı 3B sahneye yükleme.
+- **Çift Dil (TR / EN) ve Paylaşım**: Anlık Türkçe/İngilizce geçişi (`?lang=en`), URL parametreleriyle sahne paylaşımı ve Gökyüzü Veri Portalı / AstroNews ekosistem bağlantıları.
 - **Yığılma Diski Fiziği**: Novikov–Thorne (Page–Thorne) ince disk modeli, ISCO (en içteki kararlı dairesel yörünge) iç sınırı, diferansiyel dönme, viskoz türbülans ve ışığın yol alma süresi gecikmesi.
 - **Göreli Optik**: Kütleçekimsel merceklenme, Einstein halkaları, çoklu görüntüler, Doppler kayması (yaklaşan taraf maviye kayıp parlar, uzaklaşan taraf kızıllaşıp söner) ve kütleçekimsel kırmızıya kayma.
 - **Kara Deliğe Serbest Düşüş**: Gerçek bir zamansı jeodezik üzerinde durgun halden bırakılarak olay ufkundan içeri giriş; anlık özzaman ($\tau$) ve metrik katsayılarını gösteren HUD telemetrisi.
@@ -310,6 +313,7 @@ Tarayıcınızda [http://localhost:8000](http://localhost:8000) adresine gidin.
 | **Serbest Yörünge Modu** | — | `O` |
 | **Kara Deliğe Düşüş** | Başlıktaki buton | `D` |
 | **Otomatik Tur** | Başlıktaki buton | `T` |
+| **GW Chirp Lab** | Üst bar / Panel butonu | `G` |
 | **Zamanı Durdur / Başlat** | Panel anahtarı | `Boşluk` |
 | **Hazır Sahneler (1–8)** | Panel butonları | `1` – `8` |
 | **Arayüzü Gizle / Göster**| — | `H` |
@@ -356,6 +360,8 @@ http://localhost:8000/?preset=gargantua&scale=0.85&ui=1
 | `quality` | metin | `yuksek` | Işın adımı kalitesi (`dusuk`: 220, `orta`: 320, `yuksek`: 460, `ultra`: 800). |
 | `skysize` | tamsayı | `1024` | Gökyüzü küp haritası çözünürlüğü ($512$, $1024$, $2048$). |
 | `eht` | mantıksal | `false` | EHT modunu açık başlatır (`1` veya `true`). |
+| `lang` | metin | `tr` | Arayüz dili (`tr` veya `en`). |
+| `gw` | mantıksal | `0` | `1` verilirse LIGO/Virgo/KAGRA Chirp Lab açık başlatır. |
 | `ui` | mantıksal | `1` | `0` verilirse tüm arayüzü gizler. |
 | `panel` | mantıksal | `1` | `0` verilirse ayarlar panelini kapalı başlatır. |
 | `diagram`| mantıksal | `1` | `0` verilirse ışık diyagramını gizler. |
@@ -379,6 +385,13 @@ node dev/test_physics.js
   - $a = 0,99$: İleri $b = 2,252$, Geri $b = 6,983$
 - **ISCO Yarıçapı**: $a=0 \implies 6M$ ve $a=0,9 \implies 2,321M$ tam analitik eşleşme.
 - **Serbest Düşüş Özzamanı**: Painlevé–Gullstrand analitik integraliyle %0,01 içinde doğruluk.
+- **Astrofizik & GWOSC Telemetrisi (v2.0)**: Ergosfer, çerçeve sürükleme $\Omega_H$, Novikov–Thorne ışıma verimi $\eta(0) = \%5,719 \to \eta(0,998) = \%32,10$, Sgr A* ($\sim 53,3\,\mu\text{as}$) & M87* ($\sim 37,0\,\mu\text{as}$) gölge çapları, gelgit spagettileşme testi, `GW150914` chirp kütlesi & Berti+ (2006) QNM ($f_{\text{RD}} \approx 249,3\text{ Hz}$, $\tau \approx 4,14\text{ ms}$) ve 148 maddelik TR/EN sözlük eşliği testten geçer.
+
+Bağımsız sürüm arşivi (`dist/kerr-black-hole-v2.0.0.zip` + `SHA256SUMS.txt`) oluşturmak için:
+
+```bash
+node dev/package.js
+```
 
 ---
 
@@ -386,19 +399,28 @@ node dev/test_physics.js
 
 ```text
 blachole-simulation/
-├── index.html              # Arayüz iskeleti, lüks yükleme ekranı ve tuval
+├── .github/workflows/
+│   ├── pr-tests.yml        # Otomatik Node.js fizik regresyon CI akışı
+│   └── release-draft.yml   # Sürüm taslağı oluşturma akışı
+├── index.html              # Arayüz iskeleti, Starlit CSS, GW Lab ve tuval
+├── favicon.svg             # Starlit Göksel Gül yığılma diski ikonu
 ├── js/
-│   ├── physics.js          # CPU fizik çekirdeği: Kerr metriği, Christoffel, RK4, Novikov-Thorne
-│   ├── shaders.js          # GLSL gölgelendiricileri: Işın izleyici, TAAU, küp haritası, bloom, ton eşleme
-│   └── main.js             # WebGL2 motoru: Aşamalı başlatıcı, kamera, kontroller, HUD, render döngüsü
+│   ├── physics.js          # CPU fizik çekirdeği: Kerr metriği, RK4, Novikov-Thorne, telemetri
+│   ├── gw.js               # LIGO/Virgo/KAGRA GWOSC kataloğu, QNM & WebAudio chirp sentezi
+│   ├── i18n.js             # Çift dil (TR / EN) yerelleştirme sözlüğü
+│   ├── shaders.js          # GLSL gölgelendiricileri: Işın izleyici, TAAU, bloom, jet, EHT
+│   └── main.js             # WebGL2 motoru: Aşamalı başlatıcı, kamera, HUD, GW & telemetri
 ├── dev/
-│   ├── test_physics.js     # Analitik genel görelilik test paketi (Node.js)
+│   ├── test_physics.js     # Analitik genel görelilik & GW test paketi (Node.js)
+│   ├── package.js          # Statik sürüm paketleyici ve SHA-256 doğrulama üreticisi
 │   ├── step_accuracy.js    # Adım boyutu ve yakınsama analizi
 │   ├── qgrowth.js          # Momentum vektörü büyüme analizi
 │   └── cdp.js              # Headless Chrome DevTools Protocol otomasyon ve test aracı
 ├── assets/
 │   ├── preview.png         # Simülasyon Starlit pembe arayüz önizlemesi
 │   └── loader.png          # 3D dönen kara delik yükleme ekranı ekran görüntüsü
+├── licenses/
+│   └── previous-license.txt
 ├── LICENSE                 # GNU GPL v3.0
 ├── README.md               # İngilizce dokümantasyon
 └── README.tr.md            # Türkçe dokümantasyon
@@ -416,6 +438,8 @@ blachole-simulation/
 6. **Marck, J.-A.** (1996). *Short-cut method of solution of geodesic equations for spinning black holes*. Classical and Quantum Gravity, 13(3), 393.
 7. **James, O., von Tunzelmann, E., Franklin, P., & Thorne, K. S.** (2015). *Gravitational lensing by spinning black holes in astrophysics, and in the movie Interstellar*. Classical and Quantum Gravity, 32(6), 065001.
 8. **Event Horizon Telescope Collaboration** (2019). *First M87 Event Horizon Telescope Results. I. The Shadow of the Supermassive Black Hole*. The Astrophysical Journal Letters, 875(1), L1.
+9. **Berti, E., Cardoso, V., & Will, C. M.** (2006). *Gravitational-wave spectroscopy of massive black holes with the space interferometer LISA*. Physical Review D, 73(6), 064030.
+10. **Abbott, B. P., et al. (LIGO Scientific & Virgo Collaborations)** (2016). *Observation of Gravitational Waves from a Binary Black Hole Merger (GW150914)*. Physical Review Letters, 116(6), 061102.
 
 ---
 

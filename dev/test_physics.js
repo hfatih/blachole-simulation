@@ -155,5 +155,55 @@ check('foton yörüngesi a=0.9 ileri', P.photonOrbit(0.9, true), 1.55785, 1e-4);
   console.log(`  ufuk geçişi τ=${crossed.toFixed(3)}`);
 }
 
+// 7) v2.0 Astrofizik Telemetri & GWOSC Chirp Lab doğrulaması
+{
+  const GW = require('../js/gw.js');
+  const I18N = require('../js/i18n.js');
+
+  function checkBool(name, ok, detail) {
+    if (!ok) fails++;
+    console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}: ${detail}`);
+  }
+
+  check('ergosfer a=0.9 ekvator', P.ergosphere(0.9, Math.PI / 2), 2.0, 1e-9);
+  check('ergosfer a=0.9 kutup', P.ergosphere(0.9, 0), P.horizon(0.9), 1e-9);
+  check('ufuk ω a=0', P.horizonOmega(0), 0, 1e-9);
+  check('ufuk ω a=0.9', P.horizonOmega(0.9), 0.9 / (2 * P.horizon(0.9)), 1e-9);
+  check('ışıma verimi η(a=0)', P.radiativeEfficiency(0), 0.057191, 1e-4);
+  check('ışıma verimi η(a=0.998)', P.radiativeEfficiency(0.998), 0.3208, 2e-3);
+  check('Hawking T_H (1 M☉, a=0)', P.hawkingTemp(1, 0), 6.169e-8, 1e-10);
+  check('Hawking T_H (extremal a=1)', P.hawkingTemp(10, 1), 0, 1e-12);
+
+  const sgraUas = P.shadowMetrics(0, 4.297e6, 8.277).angularUas;
+  checkBool('Sgr A* gölge çapı (µas)', sgraUas >= 51 && sgraUas <= 55, `${sgraUas.toFixed(2)} µas`);
+  const m87Uas = P.shadowMetrics(0.9, 6.5e9, 16800).angularUas;
+  checkBool('M87* gölge çapı (µas)', m87Uas >= 36 && m87Uas <= 43, `${m87Uas.toFixed(2)} µas`);
+
+  const tidalSt = P.tidalAccelG(2, 10, 1.8);
+  const tidalSm = P.tidalAccelG(2, 6.5e9, 1.8);
+  checkBool('gelgit spagettileşme (10 M☉ vs M87*)', tidalSt > 1e7 && tidalSm < 1e-8, `${tidalSt.toExponential(2)} g vs ${tidalSm.toExponential(2)} g`);
+
+  const mc = GW.chirpMass(35.6, 30.6);
+  check('GW150914 chirp kütlesi M_c', mc, 28.71648, 0.01);
+  const qnm = GW.qnmRingdown(63.1, 0.69, 0.09);
+  checkBool('GW150914 QNM fDetector (Berti+ 2006)', qnm.fDetector >= 240 && qnm.fDetector <= 260, `${qnm.fDetector.toFixed(2)} Hz`);
+  checkBool('GW150914 QNM tauDetectorMs', qnm.tauDetectorMs >= 3.5 && qnm.tauDetectorMs <= 5.0, `${qnm.tauDetectorMs.toFixed(2)} ms`);
+
+  for (const [id, ev] of Object.entries(GW.EVENTS)) {
+    const wf = GW.synthesizeWaveform(ev, 480);
+    let finite = wf.samples.length === 480;
+    let maxA = 0;
+    for (let i = 0; i < wf.samples.length; i++) {
+      if (!Number.isFinite(wf.samples[i])) finite = false;
+      maxA = Math.max(maxA, Math.abs(wf.samples[i]));
+    }
+    checkBool(`GW waveform ${id}`, finite && maxA >= 0.8 && maxA <= 1.001, `len=${wf.samples.length} max=${maxA.toFixed(3)}`);
+  }
+
+  const trKeys = Object.keys(I18N.STRINGS.tr).sort().join(',');
+  const enKeys = Object.keys(I18N.STRINGS.en).sort().join(',');
+  checkBool('TR/EN i18n anahtar eşliği', trKeys === enKeys, `${Object.keys(I18N.STRINGS.tr).length} anahtar`);
+}
+
 console.log(fails ? `\n${fails} test BAŞARISIZ` : '\nTüm testler geçti');
 process.exit(fails ? 1 : 0);

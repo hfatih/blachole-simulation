@@ -163,9 +163,20 @@
     return o;
   }
 
-  // Karakteristik yarıçaplar
+  const RG_SOLAR_KM = 1.476625038;
+  const TG_SOLAR_S = 4.925490947e-6;
+  const C_SI = 299792458;
+  const G0_SI = 9.80665;
+  const KPC_KM = 3.085677581491367e16;
+  const T_HAWKING_SOLAR_K = 6.169e-8;
+
+  // Karakteristik yarıçaplar ve göreli astrofizik büyüklükleri
   function horizon(a) { return 1 + Math.sqrt(Math.max(0, 1 - a * a)); }
   function innerHorizon(a) { return 1 - Math.sqrt(Math.max(0, 1 - a * a)); }
+  function ergosphere(a, theta) {
+    const c = Math.cos(theta);
+    return 1 + Math.sqrt(Math.max(0, 1 - a * a * c * c));
+  }
   function isco(a) {
     const z1 = 1 + Math.cbrt(1 - a * a) * (Math.cbrt(1 + a) + Math.cbrt(1 - a));
     const z2 = Math.sqrt(3 * a * a + z1 * z1);
@@ -177,6 +188,44 @@
   // Ekvator düzlemindeki kritik etki parametresi (uzak gözlemci)
   function criticalImpact(a, prograde) {
     return prograde ? (-a + 6 * Math.cos(Math.acos(-a) / 3)) : (a + 6 * Math.cos(Math.acos(a) / 3));
+  }
+  // Boyer-Lindquist çerçeve sürükleme açısal hızı ω = -g_{tφ}/g_{φφ} [1/M]
+  function frameDragging(r, theta, a) {
+    const r2 = r * r, a2 = a * a;
+    const s = Math.sin(theta);
+    const delta = r2 - 2 * r + a2;
+    const denom = (r2 + a2) * (r2 + a2) - a2 * delta * s * s;
+    return (2 * a * r) / Math.max(denom, 1e-12);
+  }
+  // Olay ufku açısal hızı Ω_H = a / (2 r_+) [1/M]
+  function horizonOmega(a) {
+    return a / (2 * horizon(a));
+  }
+  // Novikov-Thorne / Kerr ince disk ışınım verimi η = 1 - E(r_ISCO)
+  function radiativeEfficiency(a) {
+    return 1 - circular(isco(a), a).E;
+  }
+  // Ekvatoral gölge genişliği, D-biçimli kayma asimetrisi ve açısal çap (µas)
+  function shadowMetrics(a, massSolar, distKpc) {
+    const bPro = criticalImpact(a, true);
+    const bRetro = criticalImpact(a, false);
+    const widthM = bPro + bRetro;
+    const shiftM = 0.5 * (bRetro - bPro);
+    const asymmetry = shiftM / (0.5 * widthM);
+    const angularUas = distKpc > 0
+      ? (widthM * massSolar * RG_SOLAR_KM / (distKpc * KPC_KM)) * (180 * 3600 * 1e6 / Math.PI)
+      : 0;
+    return { bPro, bRetro, widthM, shiftM, asymmetry, angularUas };
+  }
+  // Kerr Hawking sıcaklığı [K]
+  function hawkingTemp(massSolar, a) {
+    const rh = horizon(a);
+    return (T_HAWKING_SOLAR_K / massSolar) * (2 * Math.sqrt(Math.max(0, 1 - a * a)) / rh);
+  }
+  // İnsan boyu (spanMeters) boyunca radyal gelgit / spagettileşme ivmesi [Dünya g]
+  function tidalAccelG(rM, massSolar, spanMeters = 1.8) {
+    const rgM = massSolar * RG_SOLAR_KM * 1000;
+    return (2 * C_SI * C_SI * spanMeters) / (Math.pow(Math.max(rM, 0.1), 3) * rgM * rgM * G0_SI);
   }
 
   // Dairesel ekvatoral yörünge (ileri yönlü) büyüklükleri
@@ -281,9 +330,11 @@
   }
 
   const api = {
+    RG_SOLAR_KM, TG_SOLAR_S, C_SI, G0_SI, KPC_KM, T_HAWKING_SOLAR_K,
     kerrR, deriv, rk4, metric, invMetric, lower, dot4, raise, cameraTetrad, staticObserver,
-    horizon, innerHorizon, isco, photonOrbit, criticalImpact, circular,
-    diskTemperatureProfile, blackbodyTable
+    horizon, innerHorizon, ergosphere, isco, photonOrbit, criticalImpact,
+    frameDragging, horizonOmega, radiativeEfficiency, shadowMetrics, hawkingTemp, tidalAccelG,
+    circular, diskTemperatureProfile, blackbodyTable
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KerrPhysics = api;
